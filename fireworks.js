@@ -183,7 +183,29 @@ function startPageFireworks() {
   // every tap / click sets off a burst at that spot (taps still reach the page underneath)
   const onTap = (e) => pageFw.burstAt(e.clientX, e.clientY);
   document.addEventListener('pointerdown', onTap, { passive: true });
-  return () => { document.removeEventListener('pointerdown', onTap); pageFw.stop(); layer.remove(); };
+
+  // scrolling sets off bursts too: one per ~140px scrolled, at most one every 250ms
+  let lastY = window.scrollY, travelled = 0, lastBurst = 0;
+  const onScroll = () => {
+    travelled += Math.abs(window.scrollY - lastY);
+    lastY = window.scrollY;
+    const now = performance.now();
+    if (travelled >= 140 && now - lastBurst > 250) {
+      travelled = 0;
+      lastBurst = now;
+      const w = document.documentElement.clientWidth;
+      const h = document.documentElement.clientHeight;
+      pageFw.burstAt(w * (0.1 + Math.random() * 0.8), h * (0.2 + Math.random() * 0.6));
+    }
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+
+  return () => {
+    document.removeEventListener('pointerdown', onTap);
+    window.removeEventListener('scroll', onScroll);
+    pageFw.stop();
+    layer.remove();
+  };
 }
 
 // Fireworks are on while it is Diwali, the visitor hasn't closed the greeting and motion is allowed
