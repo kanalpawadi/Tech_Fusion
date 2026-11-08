@@ -197,8 +197,8 @@ window.addEventListener('scroll', updateWaFloat, { passive: true });
 window.addEventListener('resize', updateWaFloat);
 updateWaFloat();
 
-// Reveal on scroll
-const revealEls = document.querySelectorAll('.card, .stack-group, .steps li, .gallery figure, .section-head, .project');
+// Reveal on scroll (simple CSS fallback; motion-effects.js takes over when Motion is loaded)
+const revealEls = window.TF_MOTION ? [] : document.querySelectorAll('.card, .stack-group, .steps li, .gallery figure, .section-head, .project');
 revealEls.forEach((el) => el.classList.add('reveal'));
 
 const io = new IntersectionObserver((entries) => {

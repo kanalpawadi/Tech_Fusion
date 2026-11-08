@@ -1166,6 +1166,20 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.15; }
   cursor: pointer;
 }
 
+/* Scroll progress bar (created by motion-effects.js) */
+.scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 70;
+  background: linear-gradient(90deg, var(--yellow), var(--yellow-dark));
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  pointer-events: none;
+}
+
 /* Diwali greeting banner */
 .diwali {
   position: relative;

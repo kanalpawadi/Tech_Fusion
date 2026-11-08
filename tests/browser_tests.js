@@ -486,7 +486,13 @@ export async function run() {
 
   // ---------- Scroll reveal ----------
   const reveals = $$('.reveal');
-  check('Animation', 'reveal applied to sections', reveals.length > 30, reveals.length);
+  if (window.TF_MOTION) {
+    check('Animation', 'Motion library loaded', typeof (window.Motion && window.Motion.animate) === 'function');
+    check('Animation', 'scroll progress bar present and click-through', $('.scroll-progress') && getComputedStyle($('.scroll-progress')).pointerEvents === 'none');
+    check('Animation', 'old CSS reveal not used with Motion', reveals.length === 0, reveals.length);
+  } else {
+    check('Animation', 'CSS reveal applied to sections (Motion unavailable)', reveals.length > 30, reveals.length);
+  }
 
   // ---------- Layout ----------
   check('Layout', `no sideways scroll at ${w}px`, document.documentElement.scrollWidth <= innerWidth, document.documentElement.scrollWidth);

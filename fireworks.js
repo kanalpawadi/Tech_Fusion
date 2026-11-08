@@ -132,6 +132,8 @@ function createFireworks(canvas, opts) {
 
   resize();
   window.addEventListener('resize', resize);
+  // the banner can change height without a window resize (e.g. when web fonts finish loading)
+  if (!opts.fixed && 'ResizeObserver' in window) new ResizeObserver(resize).observe(canvas.parentElement);
 
   return {
     start() { if (running) return; running = true; lastTime = 0; raf = requestAnimationFrame(frame); },
