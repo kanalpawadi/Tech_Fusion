@@ -677,3 +677,107 @@ exception when undefined_object then
   null; -- no realtime publication on this database: chat still works, it just refreshes on its own every few seconds
 end;
 $$;
+
+-- ─────────────────────────────────────────────────────────────
+-- 9. Reviews on the home page — only those the student allowed (show_on_site), without emails or phones.
+-- ─────────────────────────────────────────────────────────────
+create or replace function public.public_reviews(max_rows int default 12)
+returns table (first_name text, college text, project_type text, rating int, feedback text, created_at timestamptz)
+language sql stable security definer set search_path = public
+as $$
+  select split_part(btrim(r.student_name), ' ', 1), r.college, r.project_type, v.rating, v.feedback, v.created_at
+  from public.reviews v join public.project_requests r on r.id = v.request_id
+  where v.show_on_site and v.rating >= 4 and r.status = 'completed'
+  order by v.created_at desc
+  limit least(greatest(coalesce(max_rows, 12), 1), 24);
+$$;
+grant execute on function public.public_reviews(int) to anon, authenticated;
+
+-- ─────────────────────────────────────────────────────────────
+-- 10. Project files from Tech Fusion (report, PPT, code ZIP…)
+--     Admins upload. The student sees the list at once and can download once the project is paid in full.
+--     Files live in the private storage bucket "project-files", in a folder named after the request id.
+-- ─────────────────────────────────────────────────────────────
+create table if not exists public.project_files (
+  id          uuid primary key default gen_random_uuid(),
+  request_id  uuid not null references public.project_requests (id) on delete cascade,
+  path        text not null unique check (char_length(path) <= 300),
+  name        text not null check (char_length(name) between 1 and 200),
+  size_bytes  bigint,
+  uploaded_by text,
+  created_at  timestamptz not null default now()
+);
+create index if not exists project_files_request_idx on public.project_files (request_id, created_at);
+
+-- True for admins, and for the project's student once the price is set and fully paid.
+create or replace function public.can_download_files(rid uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select public.is_admin() or exists (
+    select 1 from public.project_requests r
+    where r.id = rid and r.student_id = auth.uid()
+      and coalesce(r.final_price, r.quoted_price) is not null
+      and (select coalesce(sum(p.amount), 0) from public.payments p where p.request_id = r.id)
+          >= coalesce(r.final_price, r.quoted_price)
+  );
+$$;
+grant execute on function public.can_download_files(uuid) to authenticated;
+
+alter table public.project_files enable row level security;
+drop policy if exists "files: list own or admin" on public.project_files;
+create policy "files: list own or admin" on public.project_files
+  for select using (public.can_access_request(request_id));
+drop policy if exists "files: admins add" on public.project_files;
+create policy "files: admins add" on public.project_files
+  for insert with check (public.is_admin() and path like request_id::text || '/%');
+drop policy if exists "files: admins remove" on public.project_files;
+create policy "files: admins remove" on public.project_files
+  for delete using (public.is_admin());
+
+create or replace function public.stamp_project_file()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  new.uploaded_by := public.current_email();
+  new.created_at := now();
+  perform public.log_event(new.request_id, 'File shared: ' || new.name);
+  return new;
+end;
+$$;
+drop trigger if exists project_files_stamp on public.project_files;
+create trigger project_files_stamp before insert on public.project_files
+  for each row execute function public.stamp_project_file();
+
+-- Private bucket, up to 50 MB per file.
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('project-files', 'project-files', false, 52428800)
+on conflict (id) do update set public = false, file_size_limit = 52428800;
+
+create or replace function public.can_download_file_path(object_name text)
+returns boolean
+language plpgsql stable security definer set search_path = public
+as $$
+declare
+  rid uuid;
+begin
+  begin
+    rid := split_part(object_name, '/', 1)::uuid;
+  exception when others then
+    return false;
+  end;
+  return public.can_download_files(rid);
+end;
+$$;
+grant execute on function public.can_download_file_path(text) to authenticated;
+
+drop policy if exists "project-files: download" on storage.objects;
+create policy "project-files: download" on storage.objects
+  for select to authenticated using (bucket_id = 'project-files' and public.can_download_file_path(name));
+drop policy if exists "project-files: admins upload" on storage.objects;
+create policy "project-files: admins upload" on storage.objects
+  for insert to authenticated with check (bucket_id = 'project-files' and public.is_admin());
+drop policy if exists "project-files: admins delete" on storage.objects;
+create policy "project-files: admins delete" on storage.objects
+  for delete to authenticated using (bucket_id = 'project-files' and public.is_admin());

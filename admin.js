@@ -29,7 +29,7 @@
   const extras = {}; // request id -> { media, events } loaded when the request is opened
   let selectedId = new URLSearchParams(window.location.search).get('id');
   const filter = { status: 'open', q: '' };
-  let view = new URLSearchParams(window.location.search).get('view') === 'team' ? 'team' : 'requests';
+  let view = { team: 'team', summary: 'summary' }[new URLSearchParams(window.location.search).get('view')] || 'requests';
   let team = [];
   let unread = {}; // request id -> unread messages from the student
 
@@ -50,12 +50,13 @@
   }
 
   async function loadExtras(id) {
-    const [media, ev, chat] = await Promise.all([
+    const [media, ev, chat, files] = await Promise.all([
       TF.loadMedia(id).catch(() => []),
       TF.sb.from('request_events').select('*').eq('request_id', id).order('created_at', { ascending: false }).limit(100),
       TF.loadChat(id).catch(() => []),
+      TF.loadFiles(id).catch(() => []),
     ]);
-    extras[id] = { media, events: ev.data || [], chat };
+    extras[id] = { media, events: ev.data || [], chat, files };
   }
 
   const paymentsOf = (id) => payments.filter((p) => p.request_id === id);
@@ -269,6 +270,17 @@
           x ? TF.chatHtml(r.id, x.chat, { asAdmin: true, notifyLabel: 'Also email the student' }) : '<p class="media-empty">Loading…</p>')}
         ${closed ? '' : sec('quote', `Quotation${t.price !== null ? ` · ${money(t.price)}` : ''}`, ['approved', 'quoted'].includes(r.status), `<div class="pform">${quotation}</div>`)}
         ${t.price === null && !paymentsOf(r.id).length ? '' : sec('pay', `Payments · paid ${money(t.paid)}${t.price !== null ? (t.balance ? ` · <span style="color:#fdba74">balance ${money(t.balance)}</span>` : ' · <span style="color:#6ee7b7">paid in full</span>') : ''}`, ['finalized', 'in_progress'].includes(r.status) || (r.status === 'completed' && t.balance > 0), paymentsHtml(r))}
+        ${closed ? '' : sec('files', `📦 Project files for the student${x && x.files.length ? ` (${x.files.length})` : ''}`, ['in_progress', 'completed'].includes(r.status) && !!(x && x.files.length), `
+          <p class="hint" style="margin-bottom:10px">Report, PPT, code ZIP… The student sees the list now and can download ${t.price !== null && t.balance === 0 ? '<strong style="color:#6ee7b7">now — paid in full</strong>' : 'once the project is <strong>paid in full</strong>'}.</p>
+          ${x ? (TF.filesListHtml(x.files, { canDownload: true, canRemove: true }) || '<p class="media-empty">No files shared yet.</p>') : '<p class="media-empty">Loading…</p>'}
+          <form class="pform file-form" id="file-form" data-id="${esc(r.id)}" novalidate>
+            <label>Add files (up to 50 MB each)
+              <input type="file" name="files" multiple>
+            </label>
+            <label class="check"><input type="checkbox" name="notify" checked> Email the student that files are ready</label>
+            <button type="submit" class="btn btn-yellow btn-sm">Upload</button>
+            <p class="msg" data-file-msg hidden></p>
+          </form>`)}
         ${sec('media', `Photos &amp; videos from the student (${x ? mediaCount : '…'})`, mediaCount > 0, photos)}
         ${rv ? sec('review', `Review · ${'★'.repeat(rv.rating)}`, true, `
           <div class="review-box" style="margin-top:0">
@@ -284,6 +296,7 @@
     <div class="auth-tabs admin-tabs" role="tablist">
       <button type="button" role="tab" data-view="requests" aria-selected="${view === 'requests'}">Requests</button>
       <button type="button" role="tab" data-view="team" aria-selected="${view === 'team'}">Team</button>
+      ${isSuper ? `<button type="button" role="tab" data-view="summary" aria-selected="${view === 'summary'}">Summary</button>` : ''}
     </div>`;
 
   // ── Team (admins & superadmins) ──
@@ -362,12 +375,131 @@
 
   function switchView(v) {
     view = v;
-    history.replaceState(null, '', v === 'team' ? '?view=team' : (selectedId ? `?id=${selectedId}` : '?'));
+    history.replaceState(null, '', v !== 'requests' ? `?view=${v}` : (selectedId ? `?id=${selectedId}` : '?'));
     if (v === 'team') showTeam(); else render();
+  }
+
+  // ── Deadlines: open projects due within 7 days or overdue (delivery date if set, else the student's deadline) ──
+  function dueList() {
+    const t0 = new Date(`${today()}T00:00:00`);
+    return all.filter((r) => OPEN.includes(r.status) && (r.expected_delivery || r.deadline))
+      .map((r) => {
+        const date = r.expected_delivery || r.deadline;
+        return { r, date, days: Math.round((new Date(`${date}T00:00:00`) - t0) / 86400e3), kind: r.expected_delivery ? 'Delivery' : 'Deadline' };
+      })
+      .filter((x) => x.days <= 7)
+      .sort((a, b) => a.days - b.days);
+  }
+
+  function dueHtml() {
+    const list = dueList();
+    if (!list.length) return '';
+    return `
+      <div class="due-box">
+        <h3>⏰ Due soon <span class="hint">(${list.length})</span></h3>
+        <div class="due-items">${list.map(({ r, date, days, kind }) => `
+          <button type="button" class="due-item ${days < 0 ? 'over' : ''}" data-due="${esc(r.id)}">
+            <strong>${days < 0 ? `${-days} day${days === -1 ? '' : 's'} overdue` : days === 0 ? 'Today' : `In ${days} day${days === 1 ? '' : 's'}`}</strong>
+            <span>${esc(r.project_title)} · ${esc(r.student_name)}</span>
+            <small>${kind} ${fmtDate(date)} · ${esc(TF.STATUS_LABEL[r.status])}</small>
+          </button>`).join('')}</div>
+      </div>`;
+  }
+
+  // ── Excel export (CSV opens in Excel / Google Sheets) ──
+  function downloadCsv(name, header, rows) {
+    const cell = (v) => {
+      const t = v === null || v === undefined ? '' : String(v);
+      return /[",\n\r]/.test(t) || /^[=+\-@]/.test(t) ? `"${(/^[=+\-@]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"` : t;
+    };
+    const csv = '\ufeff' + [header, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
+  function exportRequests() {
+    const rows = all.map((r) => {
+      const t = TF.totals(r, paymentsOf(r.id));
+      const rv = reviewOf(r.id);
+      return [r.ref, r.created_at.slice(0, 10), r.student_name, r.email, r.phone, r.college, r.branch, r.project_title, r.project_type,
+        r.domain, TF.STATUS_LABEL[r.status], r.deadline, r.expected_delivery, t.price, t.paid, t.balance, rv ? rv.rating : '', rv ? rv.feedback : ''];
+    });
+    downloadCsv(`TechFusion-Requests-${today()}.csv`, ['Booking ID', 'Registered', 'Student', 'Email', 'Phone', 'College', 'Branch', 'Project', 'Type',
+      'Domain', 'Status', 'Student deadline', 'Delivery date', 'Price (Rs)', 'Paid (Rs)', 'Balance (Rs)', 'Rating', 'Feedback'], rows);
+  }
+
+  function exportPayments() {
+    const byId = Object.fromEntries(all.map((r) => [r.id, r]));
+    const rows = payments.map((p) => {
+      const r = byId[p.request_id] || {};
+      return [p.paid_on, r.ref, r.student_name, r.project_title, p.amount, p.method, p.reference, p.note, p.recorded_by];
+    });
+    downloadCsv(`TechFusion-Payments-${today()}.csv`, ['Date', 'Booking ID', 'Student', 'Project', 'Amount (Rs)', 'Method', 'Reference', 'Note', 'Recorded by'], rows);
+  }
+
+  // ── Monthly summary (superadmin) ──
+  function summaryHtml() {
+    const month = (d) => String(d || '').slice(0, 7);
+    const label = (m) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+    const now = today().slice(0, 7);
+    const months = [];
+    for (let i = 0; i < 12; i += 1) {
+      const d = new Date(`${now}-01T00:00:00`);
+      d.setMonth(d.getMonth() - i);
+      months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    }
+    const stat = (m) => {
+      const got = payments.filter((p) => month(p.paid_on) === m).reduce((s, p) => s + Number(p.amount), 0);
+      const fresh = all.filter((r) => month(r.created_at) === m).length;
+      const done = all.filter((r) => r.status === 'completed' && month(r.completed_at) === m).length;
+      const rv = reviews.filter((v) => month(v.created_at) === m);
+      const avg = rv.length ? (rv.reduce((s, v) => s + v.rating, 0) / rv.length).toFixed(1) : '—';
+      return { got, fresh, done, avg, nrev: rv.length };
+    };
+    const cur = stat(now);
+    const totalGot = payments.reduce((s, p) => s + Number(p.amount), 0);
+    const due = all.filter((r) => OPEN.includes(r.status) || r.status === 'completed').reduce((s, r) => s + (TF.totals(r, paymentsOf(r.id)).balance || 0), 0);
+    const allAvg = reviews.length ? (reviews.reduce((s, v) => s + v.rating, 0) / reviews.length).toFixed(1) : '—';
+    return `
+      ${tabsHtml()}
+      <div class="dash-head">
+        <div><h1>Summary</h1><p class="portal-sub">Money collected, projects and ratings — by month.</p></div>
+        <div class="req-actions" style="margin:0">
+          <button type="button" class="btn btn-ghost btn-sm" data-export="requests">⬇ Requests (Excel)</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-export="payments">⬇ Payments (Excel)</button>
+        </div>
+      </div>
+      <h3 class="sum-h">This month · ${label(now)}</h3>
+      <div class="stats">
+        <div class="stat"><b>${money(cur.got)}</b><span>Collected</span></div>
+        <div class="stat"><b>${cur.fresh}</b><span>New projects</span></div>
+        <div class="stat"><b>${cur.done}</b><span>Completed</span></div>
+        <div class="stat"><b>${cur.avg}${cur.nrev ? ' ★' : ''}</b><span>Rating (${cur.nrev} review${cur.nrev === 1 ? '' : 's'})</span></div>
+      </div>
+      <h3 class="sum-h">All time</h3>
+      <div class="stats">
+        <div class="stat"><b>${money(totalGot)}</b><span>Collected</span></div>
+        <div class="stat"><b>${money(due)}</b><span>Balance to collect</span></div>
+        <div class="stat"><b>${all.length}</b><span>Projects</span></div>
+        <div class="stat"><b>${allAvg}${reviews.length ? ' ★' : ''}</b><span>Average rating</span></div>
+      </div>
+      <h3 class="sum-h">Last 12 months</h3>
+      <div class="portal-card sum-table-wrap">
+        <table class="sum-table">
+          <thead><tr><th>Month</th><th>Collected</th><th>New</th><th>Completed</th><th>Rating</th></tr></thead>
+          <tbody>${months.map((m) => { const x = stat(m); return `<tr><td>${label(m)}</td><td>${money(x.got)}</td><td>${x.fresh}</td><td>${x.done}</td><td>${x.avg}</td></tr>`; }).join('')}</tbody>
+        </table>
+      </div>`;
   }
 
   function render() {
     if (view === 'team') { app.innerHTML = teamHtml(); return; }
+    if (view === 'summary') { app.innerHTML = isSuper ? summaryHtml() : ''; return; }
     if (selectedId && !all.some((r) => r.id === selectedId)) selectedId = null;
     const sel = all.find((r) => r.id === selectedId);
     // The open request stays in the list even if a step moved it out of the current filter.
@@ -377,8 +509,12 @@
       ${tabsHtml()}
       <div class="dash-head">
         <div><h1>Project requests</h1><p class="portal-sub">Approve projects, send quotations, record payments and mark them completed.</p></div>
-        <button type="button" class="btn btn-ghost btn-sm" data-reload>↻ Refresh</button>
+        <div class="req-actions" style="margin:0">
+          <button type="button" class="btn btn-ghost btn-sm" data-export="requests">⬇ Excel</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-reload>↻ Refresh</button>
+        </div>
       </div>
+      ${dueHtml()}
       <div class="stats">${statsHtml()}</div>
       <div class="toolbar">
         <input type="search" id="q" placeholder="Search name, college, project, phone, ID…" value="${esc(filter.q)}" aria-label="Search requests">
@@ -612,20 +748,23 @@
 
     const stat = e.target.closest('[data-stat]');
     if (stat) { filter.status = stat.dataset.stat; render(); return; }
-    const pick = e.target.closest('[data-pick]');
+    const pick = e.target.closest('[data-pick], [data-due]');
     if (pick) {
-      // Click opens the request under its card; clicking it again closes it.
-      selectedId = selectedId === pick.dataset.pick ? null : pick.dataset.pick;
+      // Click opens the request under its card; clicking it again closes it. "Due soon" items always open.
+      const id = pick.dataset.pick || pick.dataset.due;
+      selectedId = pick.dataset.due ? id : (selectedId === id ? null : id);
       Object.keys(secState).forEach((k) => delete secState[k]);
       history.replaceState(null, '', selectedId ? `?id=${selectedId}` : '?');
       render();
-      const row = selectedId && app.querySelector(`[data-pick="${selectedId}"]`);
+      const row = selectedId && app.querySelector(`.req-row[data-pick="${selectedId}"]`);
       if (row) {
         const top = row.getBoundingClientRect().top;
         if (top < 70 || top > window.innerHeight * 0.6) window.scrollTo({ top: window.scrollY + top - 80, behavior: 'smooth' });
       }
       return;
     }
+    const ex = e.target.closest('[data-export]');
+    if (ex) { if (ex.dataset.export === 'payments') exportPayments(); else exportRequests(); return; }
     if (e.target.closest('[data-reload]')) { Object.keys(extras).forEach((k) => delete extras[k]); reload(); }
   });
 
@@ -761,6 +900,69 @@
     const wa = studentWa(r, `We received your payment of ${money(amount)}. Thank you!`);
     refreshView(note, true, wa);
     openExtras(r.id, note, true, wa);
+  });
+
+  // Project files: upload (admin), download, remove.
+  app.addEventListener('submit', async (e) => {
+    if (e.target.id !== 'file-form') return;
+    e.preventDefault();
+    const f = e.target;
+    const r = all.find((x) => x.id === f.dataset.id);
+    const msg = f.querySelector('[data-file-msg]');
+    const say = (text, ok) => { msg.hidden = false; msg.className = `msg ${ok ? 'msg-ok' : 'msg-error'}`; msg.textContent = text; };
+    const files = [...f.files.files];
+    if (!files.length) { say('Choose one or more files first.'); return; }
+    const big = files.find((x) => x.size > TF.FILE_MAX);
+    if (big) { say(`${big.name} is larger than 50 MB. Share big files as a Google Drive link in the chat instead.`); return; }
+    const btn = f.querySelector('[type="submit"]');
+    btn.disabled = true;
+    const done = [];
+    try {
+      for (let i = 0; i < files.length; i += 1) {
+        btn.textContent = `Uploading ${i + 1} of ${files.length}…`;
+        done.push(await TF.uploadFile(r.id, files[i]));
+      }
+    } catch (err) {
+      say(`Could not upload: ${err.message || err}`);
+    }
+    btn.disabled = false; btn.textContent = 'Upload';
+    if (!done.length) return;
+    secState.files = true;
+    let note = `${done.length} file${done.length > 1 ? 's' : ''} shared.`;
+    if (f.notify.checked) {
+      const t = TF.totals(r, paymentsOf(r.id));
+      const mail = await TF.sendMail({
+        subject: `📦 Files shared — ${r.ref} ${r.project_title}`,
+        toEmail: r.email,
+        toName: r.student_name,
+        reply: `Hi ${r.student_name},\n\nTech Fusion has shared files for your project "${r.project_title}" (${r.ref}):\n${done.map((x) => `• ${x.name}`).join('\n')}\n\n${t.price !== null && t.balance === 0 ? 'Download them in My Projects' : `They can be downloaded in My Projects once the balance of ${money(t.balance || 0)} is paid`}: ${TF.pageUrl('dashboard.html')}\n\n— Team Tech Fusion, Ichalkaranji\nWhatsApp: +91 96896 33915`,
+        fields: { 'Request ID': r.ref, Files: done.map((x) => x.name).join(', ') },
+      });
+      note += mailNote(mail);
+    }
+    delete extras[r.id];
+    openExtras(r.id, note);
+  });
+
+  app.addEventListener('click', async (e) => {
+    const dl = e.target.closest('[data-file-download]');
+    const rm = e.target.closest('[data-file-remove]');
+    if (!dl && !rm) return;
+    const x = extras[selectedId];
+    const file = x && x.files.find((f) => f.id === (dl ? dl.dataset.fileDownload : rm.dataset.fileRemove));
+    if (!file) return;
+    try {
+      if (dl) { await TF.downloadFile(file); return; }
+      if (!window.confirm(`Remove ${file.name}? The student will no longer be able to download it.`)) return;
+      rm.disabled = true;
+      await TF.removeFile(file);
+      delete extras[selectedId];
+      secState.files = true;
+      openExtras(selectedId, `${file.name} removed.`);
+    } catch (err) {
+      if (rm) rm.disabled = false;
+      flash(err.message || String(err));
+    }
   });
 
   // Save quotation fields, or send the quotation.

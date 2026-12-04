@@ -32,6 +32,21 @@ create an account first, then takes them to the register form in My Projects.
 has a **💬 New messages** tile. The student's first unread message emails Tech Fusion; admin replies can also
 email the student ("Also email the student"). Messages cannot be edited; "Seen" shows when the other side has read them.
 
+**Project files:** in a request's **📦 Project files** section, admins upload the report, PPT or code ZIP (up to 50 MB each).
+The student sees the list right away, with a 🔒 until the project is **paid in full**; then each file downloads
+through a link that works for 2 minutes. Files are private (bucket `project-files`).
+
+**Pay by UPI:** set your UPI ID in `supabase-config.js` (`window.TF_PAYMENT = { upiId: 'yourname@okicici', … }`).
+Students with a balance then see **Pay ₹… by UPI** with a QR code for the exact amount. Payments still appear only
+after an admin records them.
+
+**Reviews on the home page:** reviews with 4–5 stars, where the student allowed it, appear under "What our students say"
+(first name and college only). The section stays hidden until there is at least one.
+
+**Admin extras:** **⏰ Due soon** lists projects whose deadline is within 7 days or overdue; **⬇ Excel** downloads
+requests or payments as a CSV file; the superadmin gets a **Summary** tab (money collected, new and completed projects,
+ratings — this month and the last 12 months).
+
 Every step can email the student, and the admin gets a **Send on WhatsApp** button with the message ready.
 WhatsApp is one tap, not automatic (automatic WhatsApp needs the paid WhatsApp Business API).
 Every change is kept in the request's **History** (admins only).

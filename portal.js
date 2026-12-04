@@ -303,6 +303,57 @@
     });
   }
 
+  // ── Project files from Tech Fusion (report, PPT, code…): admins upload, the student downloads once paid in full ──
+  const FILE_MAX = 50 * 1024 * 1024;
+  const fileSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+  async function loadFiles(requestId) {
+    let q = sb.from('project_files').select('*').order('created_at');
+    if (requestId) q = q.eq('request_id', requestId);
+    const { data, error } = await q;
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function uploadFile(requestId, file) {
+    if (file.size > FILE_MAX) throw new Error(`${file.name} is larger than 50 MB.`);
+    const safe = file.name.replace(/[^\w.\-]+/g, '_').slice(-120) || 'file';
+    const path = `${requestId}/${(crypto.randomUUID ? crypto.randomUUID() : String(Date.now()))}-${safe}`;
+    const up = await sb.storage.from('project-files').upload(path, file, { contentType: file.type || 'application/octet-stream', upsert: false });
+    if (up.error) throw up.error;
+    const { data, error } = await sb.from('project_files').insert({ request_id: requestId, path, name: file.name.slice(0, 200), size_bytes: file.size }).select().single();
+    if (error) {
+      await sb.storage.from('project-files').remove([path]);
+      throw error;
+    }
+    return data;
+  }
+
+  async function downloadFile(f) {
+    const { data, error } = await sb.storage.from('project-files').createSignedUrl(f.path, 120, { download: f.name });
+    if (error || !data) throw new Error(error && /not.?found|row-level|permission/i.test(error.message) ? 'This file is locked until the project is paid in full.' : (error ? error.message : 'Could not open the file.'));
+    window.location.href = data.signedUrl;
+  }
+
+  async function removeFile(f) {
+    const { data, error } = await sb.from('project_files').delete().eq('id', f.id).select('id');
+    if (error) throw error;
+    if (!data || !data.length) throw new Error('Only admins can remove files.');
+    await sb.storage.from('project-files').remove([f.path]);
+  }
+
+  function filesListHtml(files, { canDownload, canRemove }) {
+    if (!files.length) return '';
+    return `<ul class="file-list">${files.map((f) => `
+      <li>
+        <span class="file-name">📄 ${esc(f.name)}<small>${f.size_bytes ? fileSize(f.size_bytes) : ''} · ${fmtDate(f.created_at)}</small></span>
+        <span class="file-actions">
+          ${canDownload ? `<button type="button" class="btn btn-yellow btn-xs" data-file-download="${esc(f.id)}">Download</button>` : '<span class="file-lock" title="Locked until paid in full">🔒</span>'}
+          ${canRemove ? `<button type="button" class="link-btn" data-file-remove="${esc(f.id)}">remove</button>` : ''}
+        </span>
+      </li>`).join('')}</ul>`;
+  }
+
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   const fmtDate = (v) => {
@@ -444,6 +495,7 @@
   window.TF = {
     totals, compressImage, validVideoUrl, loadMedia, addPhoto, addVideo, removeMedia, mediaHtml, wireMedia,
     loadChat, sendChat, markChatRead, unreadCounts, watchChat, chatHtml, updateChatLog, wireChat,
+    loadFiles, uploadFile, downloadFile, removeFile, filesListHtml, fileSize, FILE_MAX,
     sb, ready, STATUSES, STATUS_LABEL, BUSINESS_EMAIL, WHATSAPP,
     esc, fmtDate, money, pageUrl, go, whatsappLink, waNumber, authMessage,
     getUser, requireUser, isAdmin, myRole, signOut, notConfigured, sendMail, wireHeader,

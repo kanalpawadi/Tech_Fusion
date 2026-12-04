@@ -1338,3 +1338,13 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.15; }
   .hero-3d-card, .prototype-card, .card, .project, .stack-group { transform: none !important; transition: none !important; }
   .diwali-title span, .diya, .diwali-lights, .diwali-local::before, .diwali-local::after { animation: none; }
 }
+
+/* Student reviews (filled by reviews.js) */
+.sreviews { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
+.sreview { margin: 0; background: #fff; border: 1px solid #e5e7eb; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 6px 18px rgba(0, 0, 0, .05); }
+.sreview-stars { color: #f5b400; font-size: 1.1rem; letter-spacing: 2px; }
+.sreview-stars span { color: #d1d5db; }
+.sreview blockquote { margin: 0; font-size: .98rem; line-height: 1.55; color: #222; flex: 1; }
+.sreview figcaption { font-size: .88rem; color: #555; }
+.sreview figcaption strong { color: #111; }
+.sreview figcaption span { color: #777; font-size: .82rem; }

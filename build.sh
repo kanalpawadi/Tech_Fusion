@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 
 rm -rf dist
 mkdir -p dist/assets
-cp index.html invoice.html styles.css script.js invoice.js fireworks.js motion-effects.js favicon.ico apple-touch-icon.png dist/
+cp index.html invoice.html styles.css script.js reviews.js invoice.js fireworks.js motion-effects.js favicon.ico apple-touch-icon.png dist/
 # Student accounts + admin panel
 cp login.html login.js reset-password.html dashboard.html dashboard.js admin.html admin.js \
    portal.js portal.css supabase-config.js dist/

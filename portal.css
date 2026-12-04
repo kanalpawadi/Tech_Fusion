@@ -271,3 +271,42 @@ details.admin-sec > summary:hover { color: var(--yellow); }
 .chat-form textarea:focus { outline: none; border-color: var(--yellow); }
 .chat-form .chat-notify, .chat-form .msg { grid-column: 1 / -1; margin: 0; }
 .unread-dot { display: inline-block; min-width: 20px; padding: 1px 7px; border-radius: 999px; background: #ef4444; color: #fff; font-size: .72rem; font-weight: 700; text-align: center; margin-left: 6px; vertical-align: middle; }
+
+/* Admin: due soon, summary */
+.due-box { border: 1px solid rgba(251, 146, 60, .45); background: rgba(251, 146, 60, .07); border-radius: 14px; padding: 14px 16px; margin-bottom: 18px; }
+.due-box h3 { font-size: .95rem; margin-bottom: 10px; color: #fdba74; }
+.due-items { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; }
+.due-item { flex: 0 0 230px; text-align: left; background: var(--black-card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; color: inherit; font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.due-item:hover { border-color: #fdba74; }
+.due-item strong { color: #fdba74; font-size: .85rem; }
+.due-item.over strong { color: #f87171; }
+.due-item span { font-size: .88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.due-item small { color: var(--gray); font-size: .75rem; }
+.sum-h { font-size: .95rem; color: var(--yellow); margin: 22px 0 10px; }
+.sum-table-wrap { padding: 0; overflow-x: auto; }
+.sum-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.sum-table th, .sum-table td { padding: 10px 14px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.sum-table th:first-child, .sum-table td:first-child { text-align: left; }
+.sum-table th { color: var(--gray); font-weight: 600; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
+.sum-table tbody tr:last-child td { border-bottom: 0; }
+
+/* Project files */
+.file-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
+.file-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--black); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; }
+.file-name { display: flex; flex-direction: column; font-size: .9rem; overflow-wrap: anywhere; }
+.file-name small { color: var(--gray); font-size: .75rem; }
+.file-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.file-lock { font-size: 1.1rem; }
+.files-box { margin: 14px 0; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: rgba(255, 255, 255, .02); }
+.files-box h4 { margin-bottom: 10px; }
+.file-form { margin-top: 12px; }
+
+/* Pay by UPI */
+.upi-box { margin-top: 12px; border: 1px solid rgba(250, 204, 21, .45); border-radius: 12px; background: rgba(250, 204, 21, .05); }
+.upi-box > summary { cursor: pointer; padding: 11px 14px; font-weight: 600; color: var(--yellow); }
+.upi-body { display: flex; gap: 16px; padding: 0 14px 14px; flex-wrap: wrap; align-items: flex-start; }
+.upi-qr { width: 180px; height: 180px; background: #fff; border-radius: 10px; padding: 6px; display: flex; align-items: center; justify-content: center; color: #333; font-size: .8rem; text-align: center; flex-shrink: 0; }
+.upi-qr svg { width: 100%; height: 100%; }
+.upi-info { flex: 1; min-width: 200px; display: grid; gap: 8px; font-size: .9rem; }
+.upi-info p { margin: 0; }
+.upi-info .btn { justify-self: start; }

@@ -8,3 +8,11 @@ window.TF_SUPABASE = {
   url: 'https://vlnirzswxstxujqaaksr.supabase.co',
   anonKey: 'sb_publishable_ngJc4NxAc7-4p1BYPJzVcw_XfbY6eAl',
 };
+
+// "Pay by UPI" box in My Projects (QR code + button for GPay / PhonePe / Paytm).
+// Put the business UPI ID here, e.g. 'techfusion@okaxis'. Leave it empty to hide the box.
+// Payments still appear for the student only after an admin records them in the admin panel.
+window.TF_PAYMENT = {
+  upiId: '',
+  payeeName: 'Tech Fusion',
+};

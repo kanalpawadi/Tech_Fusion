@@ -19,6 +19,7 @@
   const chats = {}; // request id -> loaded chat messages
   const openChats = new Set(); // request ids whose chat is open
   let unread = {}; // request id -> unread messages from Tech Fusion
+  let files = []; // files Tech Fusion shared (report, PPT, code…)
 
   async function loadProfile() {
     const { data } = await TF.sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
@@ -37,6 +38,7 @@
     payments = p.data || [];
     reviews = v.data || [];
     unread = await TF.unreadCounts(false);
+    files = await TF.loadFiles().catch(() => []);
   }
 
   const paymentsOf = (id) => payments.filter((p) => p.request_id === id);
@@ -86,6 +88,73 @@
         ${pays.length ? `<ul class="pay-list">${pays.map((p) => `
           <li><span>${fmtDate(p.paid_on)} · ${esc(p.method)}${p.reference ? ` · ${esc(p.reference)}` : ''}</span><strong>${money(p.amount)}</strong></li>`).join('')}</ul>` : ''}
         ${r.status === 'quoted' ? `<div class="req-actions"><a class="btn btn-yellow btn-sm" href="${TF.whatsappLink(`Hi Tech Fusion, I want to confirm my project ${r.ref} — ${r.project_title} at ${money(t.price)}.`)}" target="_blank" rel="noopener">Confirm on WhatsApp</a></div>` : ''}
+        ${upiHtml(r, t)}
+      </div>`;
+  }
+
+  // ── Pay by UPI (shown only when a UPI ID is set in supabase-config.js) ──
+  const PAY = window.TF_PAYMENT || {};
+  const upiLink = (r, amount) => `upi://pay?${new URLSearchParams({ pa: PAY.upiId, pn: PAY.payeeName || 'Tech Fusion', am: String(amount), cu: 'INR', tn: `${r.ref} ${r.project_title}`.slice(0, 60) })}`;
+  function upiHtml(r, t) {
+    if (!PAY.upiId || !t.balance || !['quoted', 'finalized', 'in_progress', 'completed'].includes(r.status)) return '';
+    return `
+      <details class="upi-box" data-upi="${esc(r.id)}">
+        <summary>Pay ${money(t.balance)} by UPI</summary>
+        <div class="upi-body">
+          <div class="upi-qr" data-upi-qr="${esc(r.id)}" aria-label="UPI QR code">Loading QR…</div>
+          <div class="upi-info">
+            <p>Scan with GPay, PhonePe, Paytm or any UPI app${window.matchMedia('(pointer: coarse)').matches ? ', or tap the button' : ''}.</p>
+            <p>UPI ID: <strong>${esc(PAY.upiId)}</strong> <button type="button" class="link-btn" data-copy-upi>Copy</button></p>
+            <p>Amount: <strong>${money(t.balance)}</strong> · Note: <strong>${esc(r.ref)}</strong></p>
+            <a class="btn btn-yellow btn-sm" href="${esc(upiLink(r, t.balance))}">Open UPI app</a>
+            <p class="hint">After paying, send the screenshot in <strong>💬 Message us</strong>. Tech Fusion confirms it and the payment appears here.</p>
+          </div>
+        </div>
+      </details>`;
+  }
+
+  let qrLib = null;
+  const loadQrLib = () => qrLib || (qrLib = new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
+    sc.onload = () => resolve(window.qrcode);
+    sc.onerror = () => { qrLib = null; reject(new Error('QR code could not load')); };
+    document.head.appendChild(sc);
+  }));
+
+  app.addEventListener('toggle', async (e) => {
+    const d = e.target.closest && e.target.closest('[data-upi]');
+    if (!d || !d.open) return;
+    const r = requests.find((x) => x.id === d.dataset.upi);
+    const box = d.querySelector('[data-upi-qr]');
+    try {
+      const qrcode = await loadQrLib();
+      const qr = qrcode(0, 'M');
+      qr.addData(upiLink(r, TF.totals(r, paymentsOf(r.id)).balance));
+      qr.make();
+      box.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+    } catch (err) {
+      box.textContent = 'QR not available — use the UPI ID instead.';
+    }
+  }, true);
+
+  app.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-copy-upi]');
+    if (!b) return;
+    try { await navigator.clipboard.writeText(PAY.upiId); b.textContent = 'Copied ✓'; } catch (err) { b.textContent = PAY.upiId; }
+  });
+
+  function filesHtml(r) {
+    const mine = files.filter((f) => f.request_id === r.id);
+    if (!mine.length) return '';
+    const t = TF.totals(r, paymentsOf(r.id));
+    const open = t.price !== null && t.balance === 0;
+    return `
+      <div class="files-box">
+        <h4>📦 Your project files</h4>
+        ${TF.filesListHtml(mine, { canDownload: open, canRemove: false })}
+        ${open ? '' : `<p class="hint">🔒 Files unlock as soon as the balance${t.balance ? ` of <strong>${money(t.balance)}</strong>` : ''} is paid.</p>`}
+        <p class="msg msg-error" data-files-msg hidden></p>
       </div>`;
   }
 
@@ -158,6 +227,7 @@
         ${stepsHtml(r.status)}
         <p class="req-meta" style="color:#cfcfcf">${esc(nextHint(r))}</p>
         ${moneyHtml(r)}
+        ${filesHtml(r)}
         ${r.admin_message ? `<div class="note"><strong>Message from Tech Fusion:</strong>\n${esc(r.admin_message)}</div>` : ''}
         ${reviewHtml(r)}
         <div class="req-actions">
@@ -293,6 +363,21 @@
       openChats.delete(id);
     }
   }, true);
+
+  app.addEventListener('click', async (e) => {
+    const dl = e.target.closest('[data-file-download]');
+    if (!dl) return;
+    const f = files.find((x) => x.id === dl.dataset.fileDownload);
+    if (!f) return;
+    dl.disabled = true;
+    try {
+      await TF.downloadFile(f);
+    } catch (err) {
+      const m = dl.closest('.files-box').querySelector('[data-files-msg]');
+      m.hidden = false; m.textContent = err.message || String(err);
+    }
+    dl.disabled = false;
+  });
 
   app.addEventListener('click', (e) => {
     const b = e.target.closest('[data-open-chat]');

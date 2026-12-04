@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=22">
+  <link rel="stylesheet" href="styles.css?v=23">
 </head>
 <body>
 
@@ -582,6 +582,18 @@
     </div>
   </section>
 
+  <!-- Reviews from students who finished a project with us (filled by reviews.js; stays hidden until there are some) -->
+  <section class="section" id="student-reviews" hidden>
+    <div class="container">
+      <div class="section-head">
+        <p class="eyebrow">Verified students</p>
+        <h2>What our students <span class="hl">say.</span></h2>
+        <p id="student-reviews-sub">Reviews written in My Projects after their project was completed.</p>
+      </div>
+      <div class="sreviews" id="student-reviews-list"></div>
+    </div>
+  </section>
+
   <!-- Contact -->
   <section class="section section-dark" id="contact">
     <div class="container contact">
@@ -670,5 +682,7 @@
   <script src="motion-effects.js?v=2"></script>
   <script src="fireworks.js?v=4"></script>
   <script src="script.js?v=23"></script>
+  <script src="supabase-config.js?v=3"></script>
+  <script src="reviews.js?v=1"></script>
 </body>
 </html>
