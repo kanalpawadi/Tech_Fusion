@@ -29,6 +29,17 @@
   };
   const tabs = document.getElementById('tabs');
   const googleBlock = document.getElementById('google-block');
+  // Show "Continue with Google" only while Google sign-in is switched on in Supabase
+  // (otherwise the button would lead to a "provider is not enabled" error page).
+  let googleOn = false;
+  googleBlock.hidden = true;
+  fetch(`${window.TF_SUPABASE.url}/auth/v1/settings`, { headers: { apikey: window.TF_SUPABASE.anonKey } })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((cfg) => {
+      googleOn = !!(cfg && cfg.external && cfg.external.google);
+      googleBlock.hidden = !googleOn || !forms.forgot.hidden;
+    })
+    .catch(() => {});
 
   function say(text, ok = false) {
     msg.hidden = !text;
@@ -39,7 +50,7 @@
   function show(name) {
     Object.entries(forms).forEach(([k, f]) => { f.hidden = k !== name; });
     tabs.hidden = name === 'forgot';
-    googleBlock.hidden = name === 'forgot';
+    googleBlock.hidden = !googleOn || name === 'forgot';
     tabs.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
     document.getElementById('auth-title').textContent = titles[name][0];
     document.getElementById('auth-sub').textContent = titles[name][1];
