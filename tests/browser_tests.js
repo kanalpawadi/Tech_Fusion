@@ -37,7 +37,8 @@ export async function run() {
   check('Header', 'header is sticky', getComputedStyle(nav).position === 'sticky');
   check('Header', 'logo visible and links to #top', isVisible($('.nav .logo')) && $('.nav .logo').getAttribute('href') === '#top');
   const navLinks = $$('.nav-links a');
-  check('Header', '6 nav links present', navLinks.length === 6, navLinks.length);
+  check('Header', '7 nav links present', navLinks.length === 7, navLinks.length);
+  check('Header', 'Student Login link -> login.html or dashboard.html', /^(login|dashboard)\.html/.test($('#nav-account').getAttribute('href')));
   for (const a of navLinks.filter((a) => a.hash)) {
     check('Header', `nav link ${a.hash} has target section`, document.querySelector(a.hash));
   }
@@ -110,7 +111,7 @@ export async function run() {
   const bgImg = new Image(); bgImg.src = 'assets/photos/photo-01.jpg'; await loaded(bgImg);
   check('Hero', 'background photo loads', bgImg.naturalWidth > 0);
   const [waBtn, exploreBtn] = $$('.hero-cta a');
-  check('Hero', 'WhatsApp button -> wa.me with message', /^https:\/\/wa\.me\/917507190468\?text=/.test(waBtn.href), waBtn.href);
+  check('Hero', 'WhatsApp button -> wa.me with message', /^https:\/\/wa\.me\/919689633915\?text=/.test(waBtn.href), waBtn.href);
   check('Hero', 'WhatsApp opens new tab safely', waBtn.target === '_blank' && waBtn.rel.includes('noopener'));
   check('Hero', 'Explore button -> #services', exploreBtn.hash === '#services');
   check('Hero', '3 badges (rating, stacks, hours)', $$('.hero-badges li').length === 3);
@@ -316,7 +317,7 @@ export async function run() {
   check('Email', 'invoice link is an absolute invoice.html URL', link && /^https?:\/\/.+\/invoice\.html#[\w-]+$/.test(link), link);
   check('Email', 'invoice link opens this booking', link && TFInvoice.decode(link.split('#')[1]).id === bk.id);
   const auto = m ? m.body._autoresponse : '';
-  check('Email', 'client auto-reply has greeting, ID, project, type, link', [`Hi ${bk.fullName}`, bk.id, 'Smart Parking', 'Type: Mini project', link, '+91 75071 90468'].every((x) => auto.includes(x)));
+  check('Email', 'client auto-reply has greeting, ID, project, type, link', [`Hi ${bk.fullName}`, bk.id, 'Smart Parking', 'Type: Mini project', link, '+91 96896 33915'].every((x) => auto.includes(x)));
 
   fill();
   mailMode = 'error';
@@ -375,7 +376,7 @@ export async function run() {
   const parsed = new DOMParser().parseFromString(docHtml, 'text/html');
   check('Invoice', 'no script tags inside the invoice', parsed.querySelectorAll('script').length === 0);
   const invText = parsed.body.textContent;
-  for (const [label, val] of [['booking ID', bk && bk.id], ['name', 'Asha <script>alert(1)</script> & Co'], ['company', 'DKTE College'], ['email', 'test@example.com'], ['phone', '+91 98765 43210'], ['project', 'Smart Parking'], ['type', 'Mini project'], ['Unicode description', 'मराठी text ✓'], ['status', 'Awaiting confirmation'], ['business phone', '+91 75071 90468']]) {
+  for (const [label, val] of [['booking ID', bk && bk.id], ['name', 'Asha <script>alert(1)</script> & Co'], ['company', 'DKTE College'], ['email', 'test@example.com'], ['phone', '+91 98765 43210'], ['project', 'Smart Parking'], ['type', 'Mini project'], ['Unicode description', 'मराठी text ✓'], ['status', 'Awaiting confirmation'], ['business phone', '+91 96896 33915']]) {
     check('Invoice', `shows ${label}`, invText.includes(val), val);
   }
   check('Invoice', 'labels industry client as Company', invText.includes('Company: DKTE College'));
@@ -402,7 +403,7 @@ export async function run() {
   check('Training', '2 training photos load', tImgs.length === 2 && tImgs.every((i) => i.naturalWidth > 0));
   check('Training', '5 bullet points', $$('.ticks li').length === 5);
   check('Training', 'mentions ML/DL/Gen AI track', $('.ticks').textContent.includes('Gen AI'));
-  check('Training', 'enquiry button -> WhatsApp', /wa\.me\/917507190468/.test($('#training .btn').href));
+  check('Training', 'enquiry button -> WhatsApp', /wa\.me\/919689633915/.test($('#training .btn').href));
 
   // ---------- Gallery ----------
   const figs = $$('.gallery figure');
@@ -439,7 +440,7 @@ export async function run() {
 
   // ---------- Contact ----------
   const contactText = $('.contact-list').textContent;
-  check('Contact', 'both phone numbers', contactText.includes('75071 90468') && contactText.includes('96896 33915'));
+  check('Contact', 'office phone number only', contactText.includes('96896 33915') && !contactText.includes('75071'));
   check('Contact', 'address with PIN 416115', contactText.includes('Ichalkaranji') && contactText.includes('416115'));
   check('Contact', 'hours 9 am – 9 pm', contactText.includes('9:00 am – 9:00 pm'));
   check('Contact', 'Get Directions -> Google Maps place', $('#contact .btn-outline').href.includes('google.com/maps/place/Tech_Fusion'));
@@ -461,7 +462,7 @@ export async function run() {
   form.requestSubmit(); await wait(50);
   const sent = opened[0] || '';
   const text = decodeURIComponent((sent.split('text=')[1] || ''));
-  check('Form', 'submit opens WhatsApp to 917507190468', sent.startsWith('https://wa.me/917507190468?text='), sent);
+  check('Form', 'submit opens WhatsApp to 919689633915', sent.startsWith('https://wa.me/919689633915?text='), sent);
   check('Form', 'message includes name', text.includes('Name: Test Student'), text);
   check('Form', 'message includes chosen project type', text.includes('Looking for: Generative AI project'), text);
   check('Form', 'special characters (& /) survive encoding', text.includes('RAG & PDFs, due 15/12'), text);
@@ -480,7 +481,7 @@ export async function run() {
   check('Footer', 'logo links to top', $('.footer .logo').getAttribute('href') === '#top');
   const fab = $('.wa-float');
   check('WhatsApp button', 'fixed in bottom-right corner', getComputedStyle(fab).position === 'fixed' && fab.getBoundingClientRect().right <= innerWidth);
-  check('WhatsApp button', 'links to WhatsApp', fab.href === 'https://wa.me/917507190468');
+  check('WhatsApp button', 'links to WhatsApp', fab.href === 'https://wa.me/919689633915');
   check('WhatsApp button', 'has accessible label', !!fab.getAttribute('aria-label'));
   check('WhatsApp button', 'tap target at least 44px', fab.offsetWidth >= 44);
 
@@ -541,7 +542,7 @@ export async function runInvoicePage() {
     check('Invoice page', 'footer shows business email', $('.tfi-foot').textContent.includes('techfusionteamwork@gmail.com'));
     check('Invoice page', 'Back link -> index.html', $('#bar a').getAttribute('href') === 'index.html');
     const wa = $('#whatsapp').href;
-    check('Invoice page', 'WhatsApp button -> 917507190468 with booking ID', wa.startsWith('https://wa.me/917507190468?text=') && decodeURIComponent(wa).includes(b.id));
+    check('Invoice page', 'WhatsApp button -> 919689633915 with booking ID', wa.startsWith('https://wa.me/919689633915?text=') && decodeURIComponent(wa).includes(b.id));
     check('Invoice page', 'WhatsApp opens new tab safely', $('#whatsapp').target === '_blank' && $('#whatsapp').rel.includes('noopener'));
 
     // Download button builds a self-contained HTML file named after the booking

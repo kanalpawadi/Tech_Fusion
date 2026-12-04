@@ -45,8 +45,24 @@ document.getElementById('enquiry').addEventListener('submit', (e) => {
     `Name: ${f.name.value.trim()}\n` +
     `Looking for: ${f.type.value}\n` +
     (f.msg.value.trim() ? `Details: ${f.msg.value.trim()}` : '');
-  window.open(`https://wa.me/917507190468?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+  window.open(`https://wa.me/919689633915?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
 });
+
+// Student account link: "My Projects" when logged in. Supabase keeps the session in localStorage
+// under sb-<project>-auth-token, so this check needs no extra library on the home page.
+(function accountLink() {
+  let loggedIn = false;
+  try {
+    loggedIn = Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k));
+  } catch (err) { /* storage blocked: keep "Student Login" */ }
+  if (!loggedIn) return;
+  const nav = document.getElementById('nav-account');
+  if (nav) { nav.textContent = 'My Projects'; nav.href = 'dashboard.html'; }
+  document.querySelectorAll('[data-account-link]').forEach((a) => {
+    a.textContent = 'Request it from My Projects';
+    a.href = 'dashboard.html?new=1';
+  });
+})();
 
 // Project filters
 const projects = document.querySelectorAll('.project');

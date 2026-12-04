@@ -18,8 +18,7 @@ Collected 2026-10-31 from Google Maps, Instagram and the business card photo.
 Example projects seen in posts: Smart Rain Alert (house model with sensor), conveyor-belt object counter (Arduino + LCD + ultrasonic sensor), robotic/4-legged rover builds, transformer / power-supply builds, RC cars ("Fun Day"), multi-day training batches (Day 1–Day 5 reels).
 
 ## Contact
-- **Phone / WhatsApp:** 075071 90468 (+91 75071 90468)
-- **Second number:** 96896 33915
+- **Office phone / WhatsApp (use everywhere):** 096896 33915 (+91 96896 33915)
 - **Email:** techfusionteamwork@gmail.com (receives website bookings via FormSubmit)
 - **Instagram:** [@tech_fusion_pvt](https://www.instagram.com/tech_fusion_pvt/) — 39 posts, 64 followers
 - **Address:** Sangli Road, near Badbade Hospital, Rajwada, Ichalkaranji, Maharashtra 416115

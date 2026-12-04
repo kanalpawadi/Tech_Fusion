@@ -186,6 +186,7 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.15; }
   transition: color .15s;
 }
 .nav-links a:not(.btn):hover { color: var(--yellow); }
+.nav-links a.nav-account { color: var(--yellow); }
 .nav-toggle { display: none; background: none; border: 0; cursor: pointer; padding: 8px; }
 .nav-toggle span { display: block; width: 24px; height: 2px; background: var(--yellow); margin: 5px 0; transition: .2s; }
 
@@ -410,6 +411,8 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.15; }
 .section-head h2, .split-text h2, .contact-info h2 { font-size: clamp(2rem, 4.5vw, 3rem); margin-bottom: 14px; }
 .section-head p { color: #555; font-size: 1.05rem; }
 .section-dark .section-head p { color: var(--gray); }
+.section-head .reg-account { margin-top: 12px; font-size: .95rem; }
+.section-head .reg-account a { color: var(--yellow); font-weight: 600; display: inline-block; padding: 5px 0; }
 .section:not(.section-dark):not(.section-prototype) .hl { color: var(--black); background: linear-gradient(transparent 60%, var(--yellow) 60%); }
 
 /* Service cards with 3D depth, rich domain colors, and tactile micro-pills */

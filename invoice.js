@@ -3,9 +3,8 @@
 (function () {
   const BUSINESS = {
     name: 'Tech Fusion',
-    phone: '+91 75071 90468',
-    phone2: '+91 96896 33915',
-    whatsapp: '917507190468',
+    phone: '+91 96896 33915',
+    whatsapp: '919689633915',
     address: 'Sangli Road, near Badbade Hospital, Rajwada, Ichalkaranji, Maharashtra 416115',
     instagram: '@tech_fusion_pvt',
     email: 'techfusionteamwork@gmail.com',
@@ -218,7 +217,7 @@
       <header class="tfi-head">
         <div class="tfi-logo">
           <small>Tech</small><b>FUSI<i>O</i>N</b>
-          <p>${esc(BUSINESS.address)}<br>${esc(BUSINESS.phone)} · ${esc(BUSINESS.phone2)}</p>
+          <p>${esc(BUSINESS.address)}<br>${esc(BUSINESS.phone)}</p>
         </div>
         <div class="tfi-title">
           <h1>BOOKING INVOICE</h1>

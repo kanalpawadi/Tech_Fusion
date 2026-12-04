@@ -89,7 +89,7 @@ check(f"target=_blank links use noopener ({len(blank)})", not bad_rel, str(bad_r
 tels = {a["href"] for t, a in tags if t == "a" and a.get("href", "").startswith("tel:")}
 check("tel links are valid +91 numbers", all(re.fullmatch(r"tel:\+91\d{10}", x) for x in tels), str(tels))
 was = re.findall(r"wa\.me/(\d+)", HTML + JS)
-check("all WhatsApp links use 917507190468", was and set(was) == {"917507190468"}, str(set(was)))
+check("all WhatsApp links use 919689633915", was and set(was) == {"919689633915"}, str(set(was)))
 
 # 9. Buttons / icon-only links have accessible names
 icon_links = [a for t, a in tags if t in ("a", "button") and "aria-label" in a]
