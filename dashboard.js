@@ -18,6 +18,8 @@
   const editingReview = new Set();
   const chats = {}; // request id -> loaded chat messages
   const openChats = new Set(); // request ids whose chat is open
+  const expanded = new Set(); // request ids whose card is open (the rest show just a summary)
+  let expandedSet = false;
   let unread = {}; // request id -> unread messages from Tech Fusion
   let files = []; // files Tech Fusion shared (report, PPT, code…)
 
@@ -207,25 +209,36 @@
       </details>`;
   }
 
+  function summaryLine(r) {
+    const t = TF.totals(r, paymentsOf(r.id));
+    if (t.price === null) return '';
+    return `<p class="req-sum">${money(t.price)}${t.balance ? ` · paid ${money(t.paid)} · <strong class="amt-due">due ${money(t.balance)}</strong>` : (t.paid ? ' · <strong class="amt-ok">paid in full ✓</strong>' : '')}</p>`;
+  }
+
   function requestHtml(r) {
     const wa = TF.whatsappLink(TFInvoice.whatsappText(TFInvoice.fromRequest(r, paymentsOf(r.id)), docUrl(r)));
+    const open = expanded.has(r.id);
     return `
-      <article class="req" data-id="${esc(r.id)}">
-        <div class="req-top">
-          <div>
-            <div class="req-ref">${esc(r.ref)}</div>
-            <h3>${esc(r.project_title)}</h3>
+      <article class="req ${open ? '' : 'req-folded'}" data-id="${esc(r.id)}">
+        <button type="button" class="req-head" data-toggle="${esc(r.id)}" aria-expanded="${open}">
+          <div class="req-top">
+            <div>
+              <div class="req-ref">${esc(r.ref)} · ${esc(r.project_type)}</div>
+              <h3>${esc(r.project_title)}${unread[r.id] ? ` <span class="unread-dot">💬 ${unread[r.id]}</span>` : ''}</h3>
+            </div>
+            <span class="badge badge-${esc(r.status)}">${esc(TF.STATUS_LABEL[r.status] || r.status)}</span>
           </div>
-          <span class="badge badge-${esc(r.status)}">${esc(TF.STATUS_LABEL[r.status] || r.status)}</span>
-        </div>
+          ${stepsHtml(r.status)}
+          <p class="req-hint">${esc(nextHint(r))}</p>
+          ${open ? '' : summaryLine(r)}
+          <span class="req-more">${open ? 'Hide details ▴' : 'Show details ▾'}</span>
+        </button>
+        ${open ? `
         <div class="req-meta">
-          <span>${esc(r.project_type)}</span>
           ${r.domain ? `<span>${esc(r.domain)}</span>` : ''}
           <span>Registered ${fmtDate(r.created_at)}</span>
           ${r.deadline ? `<span>Deadline ${fmtDate(r.deadline)}</span>` : ''}
         </div>
-        ${stepsHtml(r.status)}
-        <p class="req-meta" style="color:#cfcfcf">${esc(nextHint(r))}</p>
         ${moneyHtml(r)}
         ${filesHtml(r)}
         ${r.admin_message ? `<div class="note"><strong>Message from Tech Fusion:</strong>\n${esc(r.admin_message)}</div>` : ''}
@@ -238,7 +251,7 @@
           ${r.status === 'completed' ? '<a class="btn btn-ghost btn-sm" href="https://www.google.com/maps/place/Tech_Fusion/@16.6847592,74.4734028,17z/data=!4m6!3m5!1s0x3bc0e3c2a33d3b65:0x60e9f92bb39fa436" target="_blank" rel="noopener">Google review</a>' : ''}
         </div>
         ${chatSection(r)}
-        ${r.status !== 'cancelled' ? mediaSection(r) : ''}
+        ${r.status !== 'cancelled' ? mediaSection(r) : ''}` : ''}
       </article>`;
   }
 
@@ -246,6 +259,12 @@
 
   function render(flash) {
     const active = requests.filter((r) => !closed(r));
+    if (!expandedSet && requests.length) {
+      expandedSet = true;
+      if (active[0]) expanded.add(active[0].id);
+      requests.filter((r) => unread[r.id]).forEach((r) => expanded.add(r.id));
+      if (requests.length === 1) expanded.add(requests[0].id);
+    }
     app.innerHTML = `
       <div class="dash-head">
         <div>
@@ -377,6 +396,15 @@
       m.hidden = false; m.textContent = err.message || String(err);
     }
     dl.disabled = false;
+  });
+
+  // Open / fold a project card.
+  app.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-toggle]');
+    if (!t) return;
+    const id = t.dataset.toggle;
+    if (expanded.has(id)) { expanded.delete(id); openChats.delete(id); openDetails.delete(id); } else expanded.add(id);
+    rerenderCard(id);
   });
 
   app.addEventListener('click', (e) => {
@@ -643,6 +671,7 @@
     count.textContent = '0';
     showPhotoCount();
     closeNew();
+    expanded.add(data.id);
     await refresh(`Project registered! Booking ID <strong>${esc(data.ref)}</strong> — waiting for approval.`);
     showDone(data, mail, mediaNote);
   });

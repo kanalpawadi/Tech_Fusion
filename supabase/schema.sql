@@ -5,7 +5,7 @@
 -- ─────────────────────────────────────────────────────────────
 -- 1. Team roles
 --    superadmin (owner): everything — all admin work, add/remove/promote admins, delete requests.
---    admin:              manage project requests, add new admins (not remove them, not make superadmins).
+--    admin:              manage project requests only (one admin: techfusionteamwork@gmail.com).
 --    Everyone else is a student.
 --    Manage the team from admin.html → Team. Rules that always hold:
 --      • nobody can remove or demote themselves
@@ -415,7 +415,7 @@ language plpgsql security definer set search_path = public
 as $$
 begin
   if tg_op = 'INSERT' then
-    new.recorded_by := public.current_email();
+    new.recorded_by := public.actor_label();
     new.created_at := now();
     return new;
   end if;
@@ -740,7 +740,7 @@ returns trigger
 language plpgsql security definer set search_path = public
 as $$
 begin
-  new.uploaded_by := public.current_email();
+  new.uploaded_by := public.actor_label();
   new.created_at := now();
   perform public.log_event(new.request_id, 'File shared: ' || new.name);
   return new;
@@ -781,3 +781,61 @@ create policy "project-files: admins upload" on storage.objects
 drop policy if exists "project-files: admins delete" on storage.objects;
 create policy "project-files: admins delete" on storage.objects
   for delete to authenticated using (bucket_id = 'project-files' and public.is_admin());
+
+-- ─────────────────────────────────────────────────────────────
+-- 11. One admin (techfusionteamwork@gmail.com) + the superadmin. The admin never sees superadmin details:
+--     • only the superadmin can list or add team members
+--     • the superadmin's actions are recorded as "Superadmin", never with their email
+-- ─────────────────────────────────────────────────────────────
+create or replace function public.actor_label()
+returns text
+language sql stable security definer set search_path = public
+as $$ select case when public.is_superadmin() then 'Superadmin' else public.current_email() end; $$;
+revoke execute on function public.actor_label() from public, anon;
+
+create or replace function public.log_event(rid uuid, what text)
+returns void
+language sql security definer set search_path = public
+as $$
+  insert into public.request_events (request_id, actor, action)
+  values (rid, coalesce(public.actor_label(), 'system'), what);
+$$;
+revoke execute on function public.log_event(uuid, text) from public, anon, authenticated;
+
+create or replace function public.list_admins()
+returns table (email text, role text, added_by text, created_at timestamptz)
+language plpgsql stable security definer set search_path = public
+as $$
+begin
+  if not public.is_superadmin() then raise exception 'Only the superadmin can see the team.'; end if;
+  return query select a.email, a.role, a.added_by, a.created_at from public.admins a
+    order by (a.role = 'superadmin') desc, a.created_at;
+end;
+$$;
+
+create or replace function public.add_admin(new_email text, new_role text default 'admin')
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare
+  e text := lower(trim(new_email));
+begin
+  if not public.is_superadmin() then raise exception 'Only the superadmin can add team members.'; end if;
+  if e !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'That is not a valid email.'; end if;
+  if new_role not in ('admin', 'superadmin') then raise exception 'Unknown role.'; end if;
+  if exists (select 1 from public.admins where email = e) then
+    raise exception '% is already on the team.', e;
+  end if;
+  insert into public.admins (email, role, added_by) values (e, new_role, 'Superadmin');
+end;
+$$;
+
+-- Hide the superadmin's email on records written before this change.
+update public.request_events set actor = 'Superadmin'
+  where actor in (select email from public.admins where role = 'superadmin');
+update public.payments set recorded_by = 'Superadmin'
+  where recorded_by in (select email from public.admins where role = 'superadmin');
+update public.project_files set uploaded_by = 'Superadmin'
+  where uploaded_by in (select email from public.admins where role = 'superadmin');
+update public.admins set added_by = 'Superadmin'
+  where added_by in (select email from public.admins where role = 'superadmin');

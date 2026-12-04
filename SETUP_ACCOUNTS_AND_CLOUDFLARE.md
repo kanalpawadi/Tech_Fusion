@@ -7,7 +7,7 @@ What was added:
 | `login.html` | Students | Log in, create account (email + password), forgot password, continue with Google |
 | `reset-password.html` | Students | Opened from the "reset password" email to choose a new password |
 | `dashboard.html` | Students | "My Projects": register a project, follow each step, see the quotation, payments and balance, add photos and video links, leave a review |
-| `admin.html` | Tech Fusion | All requests: approve or reject, send quotation, finalize, record payments, mark completed, see photos, reviews and history; Team tab for roles |
+| `admin.html` | Tech Fusion | All requests: one "next step" box per project (approve, quote, finalize, start, complete), chat, payments, files; superadmin also gets Summary and Team |
 | `invoice.html` | Both | The document for a project (logo + seal): Booking confirmation → Quotation → Payment receipt → Final bill |
 
 The home page now has a **Student Login** link in the menu (it says **My Projects** once a student is logged in).
@@ -29,7 +29,7 @@ create an account first, then takes them to the register form in My Projects.
 
 **Chat:** each project has its own chat between the student (**💬 Message us** in My Projects) and Tech Fusion
 (**💬 Chat** in the admin panel). New messages appear live, unread ones show a red badge, and the admin panel
-has a **💬 New messages** tile. The student's first unread message emails Tech Fusion; admin replies can also
+has a **🔔** button at the top with the count — tap it to see who wrote and jump straight to that chat. The student's first unread message emails Tech Fusion; admin replies can also
 email the student ("Also email the student"). Messages cannot be edited; "Seen" shows when the other side has read them.
 
 **Project files:** in a request's **📦 Project files** section, admins upload the report, PPT or code ZIP (up to 50 MB each).
@@ -43,8 +43,8 @@ after an admin records them.
 **Reviews on the home page:** reviews with 4–5 stars, where the student allowed it, appear under "What our students say"
 (first name and college only). The section stays hidden until there is at least one.
 
-**Admin extras:** **⏰ Due soon** lists projects whose deadline is within 7 days or overdue; **⬇ Excel** downloads
-requests or payments as a CSV file; the superadmin gets a **Summary** tab (money collected, new and completed projects,
+**Admin extras:** **⏰ Due soon** lists projects whose deadline is within 7 days or overdue. The superadmin also gets
+**⬇ Excel** (requests or payments as a CSV file) and a **Summary** tab (money collected, new and completed projects,
 ratings — this month and the last 12 months).
 
 Every step can email the student, and the admin gets a **Send on WhatsApp** button with the message ready.
@@ -86,13 +86,13 @@ The pages work only after the 4 steps below. Until then they show "Student login
 
 | Role | Can do |
 |---|---|
-| **Superadmin** (owner) | Everything: all admin work, add / remove / promote / demote team members, add other superadmins, delete requests |
-| **Admin** | Manage project requests (quote, finalize, status), add new admins |
+| **Superadmin** (owner) | Everything: all admin work, Summary, Excel, Team, delete requests |
+| **Admin** (only techfusionteamwork@gmail.com) | Manage project requests (quote, finalize, payments, chat, files). Never sees the superadmin's email — actions by the superadmin show as "Tech Fusion" |
 | Student | Their own requests only |
 
 `schema.sql` sets up **kanalpawadi@gmail.com** as superadmin and **techfusionteamwork@gmail.com** as admin.
 Log in with that email (Google, or email + password once the email is confirmed) and open `/admin.html` → **Team**
-to add people. Nobody can remove or demote themselves, and the last superadmin can never be removed.
+(superadmin only). There is one admin; the Add admin form appears only if that admin is removed.
 
 If you ever get locked out, run this in the Supabase SQL Editor:
 ```sql
@@ -163,7 +163,7 @@ Once the Cloudflare site works, you can delete the Netlify site (Netlify dashboa
 5. Enter a price → **Send quotation** → **Finalize** → **Start work**.
 6. **Record payment** (e.g. ₹2,000 UPI) → the student sees it and the balance.
 7. Record the rest → **Mark completed** → the student sees **Final bill** and the review form → leave a review.
-8. As the student press **💬 Message us** and send a message → as admin it shows under **💬 New messages** → reply.
+8. As the student press **💬 Message us** and send a message → as admin the **🔔** shows it → tap it → reply.
 9. **Forgot password** and **Continue with Google** work.
 
 ## How it fits together
