@@ -54,8 +54,8 @@
   tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) show(b.dataset.tab); });
   document.querySelectorAll('[data-show]').forEach((b) => b.addEventListener('click', () => show(b.dataset.show)));
   if (params.get('next') === 'register') {
-    titles.login = ['Log in to register', 'Log in first, then register your project and get your booking invoice.'];
-    titles.signup = ['Create your account', 'Create a free account first, then register your project and get your booking invoice.'];
+    titles.login = ['Log in to register', 'Log in first, then register your project and get your booking confirmation.'];
+    titles.signup = ['Create your account', 'Create a free account first, then register your project and get your booking confirmation.'];
   }
   show(params.get('mode') === 'signup' ? 'signup' : 'login');
 
