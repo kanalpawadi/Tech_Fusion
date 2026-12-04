@@ -1,0 +1,20 @@
+# Cloudflare Workers static assets: files in this folder that must NOT be published on the website.
+.git
+.github
+.claude
+.netlify
+.vscode
+.assetsignore
+.gitignore
+.gitattributes
+dist
+tests
+supabase
+assets/originals
+*.md
+*.sh
+*.py
+*.toml
+*.jsonc
+*.log
+node_modules

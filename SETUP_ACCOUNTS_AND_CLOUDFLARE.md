@@ -6,11 +6,35 @@ What was added:
 |---|---|---|
 | `login.html` | Students | Log in, create account (email + password), forgot password, continue with Google |
 | `reset-password.html` | Students | Opened from the "reset password" email to choose a new password |
-| `dashboard.html` | Students | "My Projects": request a project, see status, quote, final price and delivery date, cancel early |
-| `admin.html` | Tech Fusion | All requests, search and filters, send quote, **Finalize project**, start work, mark delivered |
+| `dashboard.html` | Students | "My Projects": register a project, follow each step, see the quotation, payments and balance, add photos and video links, leave a review |
+| `admin.html` | Tech Fusion | All requests: approve or reject, send quotation, finalize, record payments, mark completed, see photos, reviews and history; Team tab for roles |
+| `invoice.html` | Both | The document for a project (logo + seal): Booking confirmation → Quotation → Payment receipt → Final bill |
 
 The home page now has a **Student Login** link in the menu (it says **My Projects** once a student is logged in).
-The old "Register your project" form and invoice still work as before for people without an account.
+**Registering needs an account.** The home page "Register your project" section asks students to log in or
+create an account first, then takes them to the register form in My Projects.
+
+### The project journey
+
+1. **Student registers** → status *Waiting for approval*. The booking confirmation downloads, is emailed
+   (to Tech Fusion, with a copy to the student) and a one-tap **Send on WhatsApp** button opens WhatsApp with it.
+2. **Admin approves** (or rejects with a reason) → the student sees it in My Projects and gets an email.
+3. Student adds **photos** (up to 10, resized automatically) and **video links** (YouTube, Drive…).
+4. **Admin sends the quotation** (price, delivery date, what they get) → student sees it; the document becomes a *Quotation*.
+5. **Admin finalizes** once the student agrees, then **Start work**.
+6. **Payments**: only admins record them (amount, date, method, reference). Students see every payment and the
+   balance, and cannot change anything. Each payment can email a *Payment receipt*.
+7. **Admin marks completed** → the document becomes the *Final bill* (PAID stamp when fully paid).
+8. **Student leaves a review** (1–5 stars + feedback, optional permission to show it on the website).
+
+**Chat:** each project has its own chat between the student (**💬 Message us** in My Projects) and Tech Fusion
+(**💬 Chat** in the admin panel). New messages appear live, unread ones show a red badge, and the admin panel
+has a **💬 New messages** tile. The student's first unread message emails Tech Fusion; admin replies can also
+email the student ("Also email the student"). Messages cannot be edited; "Seen" shows when the other side has read them.
+
+Every step can email the student, and the admin gets a **Send on WhatsApp** button with the message ready.
+WhatsApp is one tap, not automatic (automatic WhatsApp needs the paid WhatsApp Business API).
+Every change is kept in the request's **History** (admins only).
 
 The pages work only after the 4 steps below. Until then they show "Student login is almost ready".
 
@@ -43,13 +67,28 @@ The pages work only after the 4 steps below. Until then they show "Student login
   [Brevo](https://www.brevo.com) (300 emails/day) or [Resend](https://resend.com). Use sender name `Tech Fusion`.
 - Optional: **Authentication → Emails → Templates** to change the wording of the emails.
 
-### Admin access
-`schema.sql` already makes **techfusionteamwork@gmail.com** an admin. Log in once with that email (Google or
-email + password, the email must be confirmed) and open `/admin.html`.
-To add another admin, run in the SQL Editor:
+### Team roles (superadmin, admin)
+
+| Role | Can do |
+|---|---|
+| **Superadmin** (owner) | Everything: all admin work, add / remove / promote / demote team members, add other superadmins, delete requests |
+| **Admin** | Manage project requests (quote, finalize, status), add new admins |
+| Student | Their own requests only |
+
+`schema.sql` sets up **kanalpawadi@gmail.com** as superadmin and **techfusionteamwork@gmail.com** as admin.
+Log in with that email (Google, or email + password once the email is confirmed) and open `/admin.html` → **Team**
+to add people. Nobody can remove or demote themselves, and the last superadmin can never be removed.
+
+If you ever get locked out, run this in the Supabase SQL Editor:
 ```sql
-insert into public.admins (email) values ('another.person@gmail.com');
+insert into public.admins (email, role) values ('kanalpawadi@gmail.com', 'superadmin')
+  on conflict (email) do update set role = 'superadmin';
 ```
+
+**Already ran an older `schema.sql`?** Run the new one again — it is safe to re-run. It adds the roles, payments,
+photos and video links, reviews, history and chat, and moves old statuses to the new ones
+(*under review* → *approved*, *delivered* → *completed*). It also creates the private storage bucket
+`project-media` for photos (check it under **Storage**; photos are only visible to that student and admins).
 
 ## 2. Turn on "Continue with Google"
 
@@ -66,11 +105,11 @@ insert into public.admins (email) values ('another.person@gmail.com');
 ## 3. Tell Supabase your website address
 
 Supabase → **Authentication → URL Configuration**:
-- **Site URL**: your live address, e.g. `https://tech-fusion.pages.dev` (or your own domain later).
+- **Site URL**: `https://tech-fusion.kanalpawadi.workers.dev` (change it if you add your own domain later).
 - **Redirect URLs** — add all of these (replace with your real addresses):
   ```
-  https://tech-fusion.pages.dev/**
-  https://*.tech-fusion.pages.dev/**
+  https://tech-fusion.kanalpawadi.workers.dev/**
+  https://techfusion-ichalkaranji.netlify.app/**
   http://localhost:5173/**
   ```
   Keep your Netlify address here too while both sites are live.
@@ -99,19 +138,25 @@ Once the Cloudflare site works, you can delete the Netlify site (Netlify dashboa
 
 ## 5. Test it
 
-1. Open `/login.html` → **Create account** → confirm the email → log in → you land on **My Projects**.
-2. **Request a project** → it appears with status *Submitted*; an email arrives at techfusionteamwork@gmail.com.
-3. Log out, log in as the admin → `/admin.html` → open the request → enter a quoted price → **Send quote**.
-4. Back as the student: the quote shows with a **Confirm on WhatsApp** button.
-5. As admin: enter final price, advance, delivery date, what they get → **Finalize project**.
-6. As the student: the request shows **🎉 Project finalized** with all the details.
-7. **Forgot password** on the login page → email → new password works.
-8. **Continue with Google** works.
+**On your computer first:** in this folder run `python -m http.server 5173`, open <http://localhost:5173>
+(needs `http://localhost:5173/**` in the Redirect URLs, step 3).
+
+1. Home page → **Register your project** → **Create account** → confirm the email → you land on the register form.
+2. Register → booking confirmation downloads, the email arrives, **Send on WhatsApp** opens WhatsApp.
+3. In My Projects open **📷 Project photos & video links** → add a photo and a YouTube link.
+4. Log in as an admin → `/admin.html` → open the request → **Approve**.
+5. Enter a price → **Send quotation** → **Finalize** → **Start work**.
+6. **Record payment** (e.g. ₹2,000 UPI) → the student sees it and the balance.
+7. Record the rest → **Mark completed** → the student sees **Final bill** and the review form → leave a review.
+8. As the student press **💬 Message us** and send a message → as admin it shows under **💬 New messages** → reply.
+9. **Forgot password** and **Continue with Google** work.
 
 ## How it fits together
 
 - Hosting: Cloudflare Pages serves the same plain HTML files (no server code).
-- Accounts and data: Supabase (Auth + Postgres). Tables: `profiles`, `project_requests`, `admins`.
+- Accounts and data: Supabase (Auth + Postgres). Tables: `profiles`, `project_requests`, `payments`, `project_media`, `reviews`, `request_events`, `chat_messages`, `admins`;
+  photos in the private storage bucket `project-media`.
 - Security: Row Level Security in `schema.sql` — a student sees only their own requests and can only create
-  requests or cancel them while waiting; prices, status and messages can be changed only by admins.
+  requests or cancel them while waiting; prices, payments, status and messages can be changed only by admins.
+  Only a superadmin can delete a request.
 - Emails about requests go through FormSubmit (backup Web3Forms), like the existing booking form.

@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=21">
-  <link rel="stylesheet" href="portal.css?v=1">
+  <link rel="stylesheet" href="styles.css?v=22">
+  <link rel="stylesheet" href="portal.css?v=6">
 </head>
 <body class="portal">
   <header class="portal-nav">
@@ -20,7 +20,7 @@
         <span class="logo-big">FUSI<span class="logo-o">O</span>N</span>
       </a>
       <div class="portal-nav-right">
-        <span class="badge badge-finalized">Admin</span>
+        <span class="badge badge-finalized" id="role-badge">Admin</span>
         <span class="portal-user" data-user-email></span>
         <button type="button" class="btn btn-ghost btn-sm" data-signout hidden>Log out</button>
       </div>
@@ -34,8 +34,9 @@
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
-  <script src="supabase-config.js?v=1"></script>
-  <script src="portal.js?v=2"></script>
-  <script src="admin.js?v=2"></script>
+  <script src="supabase-config.js?v=2"></script>
+  <script src="portal.js?v=6"></script>
+  <script src="invoice.js?v=11"></script>
+  <script src="admin.js?v=8"></script>
 </body>
 </html>

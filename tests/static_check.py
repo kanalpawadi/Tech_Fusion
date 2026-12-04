@@ -97,38 +97,54 @@ check("icon-only controls have aria-label", len(icon_links) >= 3, f"{len(icon_li
 
 # 10. Form fields are labelled and required name present
 forms = {m.group(1): HTML[m.start():HTML.find('</form>', m.start())] for m in re.finditer(r'<form[^>]*id="([^"]+)"', HTML)}
-check("2 forms (enquiry, register-form)", set(forms) == {"enquiry", "register-form"}, str(list(forms)))
+check("1 form on the home page (enquiry); registering needs login", set(forms) == {"enquiry"}, str(list(forms)))
 for fid, form in forms.items():
     fields = re.findall(r"<(input|select|textarea)\b", form)
     labels = form.count("<label")
     check(f"#{fid}: every field has a label", len(fields) == labels, f"{len(fields)} fields, {labels} labels")
 check("enquiry: name field is required", re.search(r'name="name"\s+required', forms.get("enquiry", "")) is not None)
-reg = forms.get("register-form", "")
-for field in ["fullName", "organisation", "email", "phone", "projectName", "projectType", "description", "agree"]:
-    check(f"register: {field} is required", re.search(rf'name="{field}"[^>]*\brequired', reg) is not None)
+check("register: log-in button -> login.html?next=register", 'href="login.html?next=register"' in HTML)
+check("register: sign-up button -> sign-up then register", 'href="login.html?mode=signup&amp;next=register"' in HTML)
+DASH = (ROOT / "dashboard.html").read_text(encoding="utf-8")
+dash_form = DASH[DASH.find('id="new-form"'):DASH.find("</form>", DASH.find('id="new-form"'))]
+for field in ["project_title", "project_type", "description", "student_name", "phone", "college"]:
+    check(f"dashboard register form: {field} is required", re.search(rf'name="{field}"[^>]*\brequired', dash_form) is not None)
 
 # Browsers compile pattern="" with the /v flag, where an unescaped "-" next to a class like [\s-] is a syntax error.
 bad_patterns = [p for p in re.findall(r'pattern="([^"]*)"', HTML) if re.search(r"\[[^\]]*(\\[sdw]-|-\\[sdw])", p)]
 check("input patterns are valid in modern browsers", not bad_patterns, str(bad_patterns))
 
-for gone in ["category", "deadline", "budget", "techStack", "extras"]:
-    check(f"register: removed field {gone}", f'name="{gone}"' not in reg)
-check("register: type is Mini or Mega only", re.findall(r'name="projectType" value="([^"]+)"', reg) == ["Mini project", "Mega project"])
+check("dashboard register form: type is Mini or Mega only", re.findall(r'name="project_type" value="([^"]+)"', dash_form) == ["Mini project", "Mega project"])
 
 # 10b. Invoice page and shared script
 INV = (ROOT / "invoice.html").read_text(encoding="utf-8")
 INVJS = (ROOT / "invoice.js").read_text(encoding="utf-8")
 check("invoice.html loads invoice.js", 'src="invoice.js' in INV)
-check("index.html loads invoice.js before script.js", HTML.find('src="invoice.js') < HTML.find('src="script.js') and 'src="invoice.js' in HTML)
+check("dashboard.html loads invoice.js before dashboard.js", 'src="invoice.js' in DASH and DASH.find('src="invoice.js') < DASH.find('src="dashboard.js'))
 render = INVJS[INVJS.find("function renderBody"):INVJS.find("function renderDocument")]
 unescaped = re.findall(r"\$\{(b\.[\w.]+)\}", render)
 check(f"invoice escapes every booking value ({render.count('esc(b.')} escaped)", not unescaped and render.count("esc(b.") >= 10, str(unescaped))
 check("invoice page is not indexed by search engines", 'name="robots" content="noindex"' in INV)
 
 check("contact shows business email", 'href="mailto:techfusionteamwork@gmail.com"' in HTML)
-check("backup email service configured (Web3Forms)", "api.web3forms.com/submit" in INVJS and "accessKey:" in INVJS)
-check("invoice page handles mail=backup", "mail === 'backup'" in INV)
-check("bookings emailed to business address", "formsubmit.co/ajax/${BUSINESS.email}" in INVJS and "email: 'techfusionteamwork@gmail.com'" in INVJS)
+PORTAL = (ROOT / "portal.js").read_text(encoding="utf-8")
+SQL = (ROOT / "supabase" / "schema.sql").read_text(encoding="utf-8")
+ADMINJS = (ROOT / "admin.js").read_text(encoding="utf-8")
+check("backup email service configured (Web3Forms)", "api.web3forms.com/submit" in PORTAL and "access_key" in PORTAL)
+check("emails go to business address with a copy to the student", "formsubmit.co/ajax/${BUSINESS_EMAIL}" in PORTAL and "_autoresponse" in PORTAL and "BUSINESS_EMAIL = 'techfusionteamwork@gmail.com'" in PORTAL)
+check("WhatsApp uses the office number", "WHATSAPP = '919689633915'" in PORTAL)
+check("invoice live mode needs login (?ref=)", "params.get('ref')" in INV or "get('ref')" in INV)
+check("documents: booking, quotation, receipt, final bill", all(t in INVJS for t in ["BOOKING CONFIRMATION", "QUOTATION", "PAYMENT RECEIPT", "FINAL BILL"]))
+check("invoice has seal and logo", "sealSvg(" in INVJS and "OFFICIAL" in INVJS)
+for t in ["payments", "project_media", "reviews", "request_events", "chat_messages"]:
+    check(f"schema has table {t}", f"create table if not exists public.{t}" in SQL)
+check("only admins record payments", "payments: admins add" in SQL and "for insert with check (public.is_admin())" in " ".join(SQL.split()))
+check("admin panel records payments and sends quotations", "id=\"pay-form\"" in ADMINJS and 'data-action="quote"' in ADMINJS)
+check("chat: students write only on their own projects, admins as Tech Fusion", "chat: student or admin writes" in SQL and "(from_admin and public.is_admin())" in SQL)
+check("chat: messages cannot be edited (no update policy)", "on public.chat_messages for update" not in SQL)
+check("chat: live updates enabled", "alter publication supabase_realtime add table public.chat_messages" in SQL)
+check("chat on My Projects and in admin panel", "TF.chatHtml(" in (ROOT / "dashboard.js").read_text(encoding="utf-8") and "TF.chatHtml(" in ADMINJS)
+check("chat escapes messages", "esc(m.body)" in PORTAL)
 
 # 10c. Projects section
 cards = re.findall(r'<article class="project" data-cat="([^"]+)"', HTML)

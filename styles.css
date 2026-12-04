@@ -411,8 +411,6 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.15; }
 .section-head h2, .split-text h2, .contact-info h2 { font-size: clamp(2rem, 4.5vw, 3rem); margin-bottom: 14px; }
 .section-head p { color: #555; font-size: 1.05rem; }
 .section-dark .section-head p { color: var(--gray); }
-.section-head .reg-account { margin-top: 12px; font-size: .95rem; }
-.section-head .reg-account a { color: var(--yellow); font-weight: 600; display: inline-block; padding: 5px 0; }
 .section:not(.section-dark):not(.section-prototype) .hl { color: var(--black); background: linear-gradient(transparent 60%, var(--yellow) 60%); }
 
 /* Service cards with 3D depth, rich domain colors, and tactile micro-pills */
@@ -1048,10 +1046,6 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.15; }
   padding: 34px;
   box-shadow: 0 15px 40px rgba(0,0,0,.45);
 }
-.register fieldset { border: 0; min-width: 0; }
-.register legend { font-family: var(--font-head); font-weight: 600; color: var(--yellow); margin-bottom: 12px; font-size: .95rem; }
-.reg-who { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 26px; }
-.reg-who legend { width: 100%; }
 .pill {
   display: inline-flex;
   align-items: center;
@@ -1067,56 +1061,29 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.15; }
 .pill:has(input:checked) { background: var(--yellow); border-color: var(--yellow); color: var(--black); }
 .pill input { accent-color: var(--black); }
 
-.reg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
-.reg-block h3 { font-size: 1.15rem; margin-bottom: 16px; display: flex; align-items: center; gap: 10px; }
-.reg-block h3 span {
+.check { display: inline-flex; align-items: flex-start; gap: 10px; padding: 10px 0; cursor: pointer; color: #ddd; font-size: .95rem; }
+.check input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--yellow); flex-shrink: 0; }
+
+/* Register: log in first, then register from My Projects */
+.reg-gate { display: grid; gap: 28px; }
+.reg-gate-steps { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.reg-gate-steps li { display: flex; gap: 12px; align-items: flex-start; }
+.reg-gate-steps span {
+  flex-shrink: 0;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   background: var(--yellow);
   color: var(--black);
-  font-size: .9rem;
+  font-family: var(--font-head);
+  font-weight: 700;
 }
-.reg-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.register label:not(.pill):not(.check) { display: block; font-size: .88rem; font-weight: 600; color: #e5e5e5; margin-bottom: 16px; }
-.register input:not([type="radio"]):not([type="checkbox"]), .register select, .register textarea {
-  display: block;
-  width: 100%;
-  margin-top: 6px;
-  padding: 12px 14px;
-  background: var(--black);
-  color: var(--white);
-  border: 2px solid #333;
-  border-radius: 10px;
-  font: inherit;
-  font-size: 1rem;
-  font-weight: 400;
-  color-scheme: dark;
-  transition: border-color .15s;
-}
-.register input:focus, .register select:focus, .register textarea:focus { outline: none; border-color: var(--yellow); }
-.register [aria-invalid="true"] { border-color: #ff6b6b !important; }
-.register ::placeholder { color: #777; }
-.reg-full { position: relative; }
-.char-count { position: absolute; right: 12px; bottom: 10px; font-size: .75rem; color: #888; font-weight: 400; }
-.reg-type { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
-.reg-type legend { width: 100%; font-family: var(--font-body); font-size: .88rem; color: #e5e5e5; margin-bottom: 8px; }
-.reg-type[aria-invalid="true"] .pill { border-color: #ff6b6b; }
-.reg-agree { margin-top: 6px; }
-.check { display: inline-flex; align-items: flex-start; gap: 10px; padding: 10px 0; cursor: pointer; color: #ddd; font-size: .95rem; }
-.check input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--yellow); flex-shrink: 0; }
-.reg-agree { margin-bottom: 20px; }
-.form-error {
-  background: rgba(255, 107, 107, .12);
-  border: 1px solid #ff6b6b;
-  color: #ffb3b3;
-  padding: 12px 16px;
-  border-radius: 10px;
-  margin-bottom: 18px;
-}
-.reg-submit { min-width: 240px; }
+.reg-gate-steps strong { display: block; color: var(--white); font-family: var(--font-head); margin-bottom: 2px; }
+.reg-gate-steps p { color: var(--gray); font-size: .92rem; }
+.reg-gate-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.reg-gate-actions[hidden] { display: none; }
 
 /* Footer */
 .footer { background: var(--black); color: var(--gray); border-top: 4px solid var(--yellow); padding: 40px 0; }
@@ -1307,7 +1274,6 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.15; }
   .prototype-card { grid-template-columns: 1fr; }
   .prototype-features { grid-template-columns: 1fr; }
   .cards, .stack-grid, .projects { grid-template-columns: repeat(2, 1fr); }
-  .reg-grid { grid-template-columns: 1fr; }
   .steps { grid-template-columns: repeat(2, 1fr); }
   .split, .contact { grid-template-columns: 1fr; gap: 40px; }
   .gallery { grid-template-columns: repeat(3, 1fr); }
@@ -1344,9 +1310,9 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.15; }
   .prototype-img { min-height: 240px; }
   .cards, .stack-grid, .steps, .projects { grid-template-columns: 1fr; }
   .card { padding: 24px 20px; }
-  .reg-row { grid-template-columns: 1fr; gap: 0; }
   .register { padding: 24px 18px; }
-  .reg-submit { width: 100%; min-width: 0; }
+  .reg-gate-steps { grid-template-columns: 1fr; }
+  .reg-gate-actions .btn { flex: 1 1 100%; }
   .filters { gap: 8px; }
   .filter { padding: 9px 14px; font-size: .85rem; min-height: 40px; }
 
@@ -1357,13 +1323,6 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.15; }
   .hero-badges strong { display: inline; font-size: 1rem; white-space: nowrap; }
 
   /* "I am a" choice: three equal buttons on one row */
-  .reg-who { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; }
-  .reg-who legend { grid-column: 1 / -1; }
-  .reg-who .pill { justify-content: center; text-align: center; padding: 10px 6px; border-radius: 12px; font-size: .9rem; line-height: 1.25; }
-  .reg-type .pill { flex: 1 1 120px; justify-content: center; padding: 10px; font-size: .92rem; white-space: nowrap; }
-  .register .pill { position: relative; gap: 0; min-height: 44px; }
-  .register .pill input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
-  .register .pill:has(input:focus-visible) { outline: 2px solid var(--yellow); outline-offset: 2px; }
   .hide-sm { display: none; }
 
   .contact-list a { display: inline-block; padding: 4px 0; }

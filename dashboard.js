@@ -1,4 +1,5 @@
-// dashboard.html: a student's own project requests, their status, quote and finalized details.
+// dashboard.html ("My Projects"): register a project, follow it from approval to completion,
+// see the quotation and payments, add photos / video links, chat with Tech Fusion, and leave a review at the end.
 (async function () {
   const app = document.getElementById('app');
   if (!TF.ready) { TF.notConfigured(app); return; }
@@ -10,6 +11,14 @@
   const { esc, fmtDate, money } = TF;
   let profile = {};
   let requests = [];
+  let payments = [];
+  let reviews = [];
+  const media = {}; // request id -> loaded photos / videos
+  const openDetails = new Set(); // request ids whose "Photos & videos" section is open
+  const editingReview = new Set();
+  const chats = {}; // request id -> loaded chat messages
+  const openChats = new Set(); // request ids whose chat is open
+  let unread = {}; // request id -> unread messages from Tech Fusion
 
   async function loadProfile() {
     const { data } = await TF.sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
@@ -17,16 +26,31 @@
     profile = { full_name: meta.full_name || meta.name || '', phone: meta.phone || '', ...(data || {}) };
   }
 
-  async function loadRequests() {
-    const { data, error } = await TF.sb.from('project_requests').select('*').order('created_at', { ascending: false });
-    if (error) throw error;
-    requests = data || [];
+  async function loadAll() {
+    const [r, p, v] = await Promise.all([
+      TF.sb.from('project_requests').select('*').order('created_at', { ascending: false }),
+      TF.sb.from('payments').select('*').order('paid_on').order('created_at'),
+      TF.sb.from('reviews').select('*'),
+    ]);
+    if (r.error) throw r.error;
+    requests = r.data || [];
+    payments = p.data || [];
+    reviews = v.data || [];
+    unread = await TF.unreadCounts(false);
   }
 
+  const paymentsOf = (id) => payments.filter((p) => p.request_id === id);
+  const reviewOf = (id) => reviews.find((x) => x.request_id === id);
+  const docUrl = (r) => TF.pageUrl(`invoice.html?ref=${encodeURIComponent(r.ref)}`);
+  const docName = (r) => {
+    const t = TFInvoice.summary(TFInvoice.fromRequest(r, paymentsOf(r.id))).title;
+    return t[0] + t.slice(1).toLowerCase();
+  };
   const firstName = () => String(profile.full_name || '').trim().split(/\s+/)[0] || 'there';
+  const closed = (r) => r.status === 'rejected' || r.status === 'cancelled';
 
   function stepsHtml(status) {
-    if (status === 'cancelled') return '';
+    if (status === 'rejected' || status === 'cancelled') return '';
     const idx = TF.STATUSES.findIndex((s) => s.key === status);
     return `<ol class="steps" aria-label="Progress: ${esc(TF.STATUS_LABEL[status])}">${TF.STATUSES.map((s, i) => `
       <li class="${i <= idx ? 'done' : ''} ${i === idx ? 'now' : ''}">${esc(s.label)}</li>`).join('')}</ol>`;
@@ -34,38 +58,88 @@
 
   function nextHint(r) {
     switch (r.status) {
-      case 'submitted': return 'We got your request. Our team will review it and send you a quote, usually within 24 hours.';
-      case 'under_review': return 'Our engineers are checking what your project needs. A quote is coming soon.';
-      case 'quoted': return 'Your quote is ready. Message us on WhatsApp to confirm and lock your slot.';
-      case 'finalized': return 'Your project is finalized and booked. We will start building it now.';
-      case 'in_progress': return 'Your project is being built in our lab.';
-      case 'delivered': return 'Delivered! We hope your presentation goes great. A Google review would really help us.';
-      default: return 'This request was cancelled. You can always send a new one.';
+      case 'submitted': return 'Waiting for approval. Our team reviews new projects within 24 hours.';
+      case 'approved': return 'Approved! Your price quotation is coming soon.';
+      case 'quoted': return 'Your quotation is ready. Confirm with us on WhatsApp or at the lab to book your slot.';
+      case 'finalized': return 'Finalized and booked. We will start building soon.';
+      case 'in_progress': return 'Your project is being built in our lab. Add photos or video links below any time.';
+      case 'completed': return 'Completed! Thank you — please leave a review below.';
+      case 'rejected': return 'This project was not accepted. Message us to discuss another idea.';
+      default: return 'This request was cancelled. You can always register a new one.';
     }
   }
 
-  function requestHtml(r) {
-    const finalized = ['finalized', 'in_progress', 'delivered'].includes(r.status);
-    const wa = TF.whatsappLink(`Hi Tech Fusion, about my project ${r.ref} — ${r.project_title}.`);
-    const quote = r.status === 'quoted' && r.quoted_price !== null ? `
-      <div class="quote-box">
-        <h4>Your quote: ${money(r.quoted_price)}</h4>
-        ${r.admin_message ? `<div class="note">${esc(r.admin_message)}</div>` : ''}
-        <div class="req-actions"><a class="btn btn-yellow btn-sm" href="${TF.whatsappLink(`Hi Tech Fusion, I want to confirm my project ${r.ref} — ${r.project_title} at ${money(r.quoted_price)}.`)}" target="_blank" rel="noopener">Confirm on WhatsApp</a></div>
-      </div>` : '';
-    const final = finalized ? `
-      <div class="final-box">
-        <h4>🎉 Project finalized${r.finalized_at ? ` on ${fmtDate(r.finalized_at)}` : ''}</h4>
+  function moneyHtml(r) {
+    const t = TF.totals(r, paymentsOf(r.id));
+    if (t.price === null) return '';
+    const pays = paymentsOf(r.id);
+    return `
+      <div class="${['submitted', 'approved', 'quoted'].includes(r.status) ? 'quote-box' : 'final-box'}">
+        <h4>${r.status === 'quoted' ? 'Your quotation' : 'Price & payments'}</h4>
         <dl class="kv">
-          <dt>Final price</dt><dd>${money(r.final_price)}</dd>
-          ${r.advance_amount !== null ? `<dt>Advance</dt><dd>${money(r.advance_amount)}</dd>` : ''}
-          ${r.final_price !== null && r.advance_amount !== null ? `<dt>Balance</dt><dd>${money(Math.max(0, r.final_price - r.advance_amount))}</dd>` : ''}
-          <dt>Expected delivery</dt><dd>${fmtDate(r.expected_delivery)}</dd>
+          <dt>Project price</dt><dd>${money(t.price)}</dd>
+          <dt>Paid</dt><dd>${money(t.paid)}</dd>
+          <dt>Balance</dt><dd><strong>${t.balance === 0 && t.paid > 0 ? 'Paid in full ✓' : money(t.balance)}</strong></dd>
+          ${r.expected_delivery ? `<dt>Delivery by</dt><dd>${fmtDate(r.expected_delivery)}</dd>` : ''}
           ${r.components ? `<dt>What you get</dt><dd>${esc(r.components)}</dd>` : ''}
         </dl>
-        ${r.admin_message ? `<div class="note">${esc(r.admin_message)}</div>` : ''}
-      </div>` : (r.status !== 'quoted' && r.admin_message ? `<div class="note">${esc(r.admin_message)}</div>` : '');
+        ${pays.length ? `<ul class="pay-list">${pays.map((p) => `
+          <li><span>${fmtDate(p.paid_on)} · ${esc(p.method)}${p.reference ? ` · ${esc(p.reference)}` : ''}</span><strong>${money(p.amount)}</strong></li>`).join('')}</ul>` : ''}
+        ${r.status === 'quoted' ? `<div class="req-actions"><a class="btn btn-yellow btn-sm" href="${TF.whatsappLink(`Hi Tech Fusion, I want to confirm my project ${r.ref} — ${r.project_title} at ${money(t.price)}.`)}" target="_blank" rel="noopener">Confirm on WhatsApp</a></div>` : ''}
+      </div>`;
+  }
 
+  function reviewHtml(r) {
+    if (r.status !== 'completed') return '';
+    const rv = reviewOf(r.id);
+    if (rv && !editingReview.has(r.id)) {
+      return `
+        <div class="review-box">
+          <h4>Your review</h4>
+          <div class="stars-read" aria-label="${rv.rating} out of 5 stars">${'★'.repeat(rv.rating)}${'☆'.repeat(5 - rv.rating)}</div>
+          ${rv.feedback ? `<p>${esc(rv.feedback)}</p>` : ''}
+          <p class="hint">${rv.show_on_site ? 'You allowed us to show this on our website.' : 'Private — only Tech Fusion sees it.'}</p>
+          <button type="button" class="link-btn" data-edit-review="${esc(r.id)}">Edit review</button>
+        </div>`;
+    }
+    return `
+      <form class="review-box pform" data-review="${esc(r.id)}" novalidate>
+        <h4>How was your experience?</h4>
+        <fieldset class="stars-pick" aria-label="Rating">
+          ${[5, 4, 3, 2, 1].map((n) => `<input type="radio" id="st-${esc(r.id)}-${n}" name="rating" value="${n}" ${rv && rv.rating === n ? 'checked' : ''}><label for="st-${esc(r.id)}-${n}" title="${n} star${n > 1 ? 's' : ''}">★</label>`).join('')}
+        </fieldset>
+        <label>Feedback
+          <textarea name="feedback" rows="3" maxlength="1000" placeholder="What did you like? What could we do better?">${esc(rv ? rv.feedback || '' : '')}</textarea>
+        </label>
+        <label class="check"><input type="checkbox" name="show_on_site" ${!rv || rv.show_on_site ? 'checked' : ''}> Tech Fusion may show my review (name, college, rating) on its website</label>
+        <p class="msg msg-error" data-review-msg hidden></p>
+        <button type="submit" class="btn btn-yellow btn-sm">${rv ? 'Save review' : 'Submit review'}</button>
+      </form>`;
+  }
+
+  function mediaSection(r) {
+    const isOpen = openDetails.has(r.id);
+    const m = media[r.id];
+    const count = m ? ` (${m.length})` : '';
+    return `
+      <details class="req-media" data-details="${esc(r.id)}" ${isOpen ? 'open' : ''}>
+        <summary>📷 Project photos &amp; video links${count}</summary>
+        ${isOpen ? (m ? TF.mediaHtml(r.id, m, { canAdd: !closed(r), canRemove: (x) => x.added_by === user.id }) : '<p class="media-empty">Loading…</p>') : ''}
+      </details>`;
+  }
+
+  function chatSection(r) {
+    const isOpen = openChats.has(r.id);
+    const n = unread[r.id] || 0;
+    return `
+      <details class="req-media req-chat" data-chat-details="${esc(r.id)}" ${isOpen ? 'open' : ''}>
+        <summary>💬 Chat with Tech Fusion${n ? ` <span class="unread-dot">${n} new</span>` : ''}</summary>
+        ${isOpen ? (chats[r.id] ? TF.chatHtml(r.id, chats[r.id], { asAdmin: false }) : '<p class="media-empty">Loading…</p>') : ''}
+      </details>`;
+  }
+
+  function requestHtml(r) {
+    const wa = TF.whatsappLink(TFInvoice.whatsappText(TFInvoice.fromRequest(r, paymentsOf(r.id)), docUrl(r)));
     return `
       <article class="req" data-id="${esc(r.id)}">
         <div class="req-top">
@@ -78,50 +152,59 @@
         <div class="req-meta">
           <span>${esc(r.project_type)}</span>
           ${r.domain ? `<span>${esc(r.domain)}</span>` : ''}
-          <span>Requested ${fmtDate(r.created_at)}</span>
+          <span>Registered ${fmtDate(r.created_at)}</span>
           ${r.deadline ? `<span>Deadline ${fmtDate(r.deadline)}</span>` : ''}
         </div>
         ${stepsHtml(r.status)}
         <p class="req-meta" style="color:#cfcfcf">${esc(nextHint(r))}</p>
-        ${quote}${final}
+        ${moneyHtml(r)}
+        ${r.admin_message ? `<div class="note"><strong>Message from Tech Fusion:</strong>\n${esc(r.admin_message)}</div>` : ''}
+        ${reviewHtml(r)}
         <div class="req-actions">
-          <a class="btn btn-ghost btn-sm" href="${wa}" target="_blank" rel="noopener">WhatsApp us about this</a>
-          ${['submitted', 'under_review'].includes(r.status) ? '<button type="button" class="btn btn-ghost btn-sm" data-cancel>Cancel request</button>' : ''}
-          ${r.status === 'delivered' ? '<a class="btn btn-yellow btn-sm" href="https://www.google.com/maps/place/Tech_Fusion/@16.6847592,74.4734028,17z/data=!4m6!3m5!1s0x3bc0e3c2a33d3b65:0x60e9f92bb39fa436" target="_blank" rel="noopener">Leave a Google review</a>' : ''}
+          ${r.status !== 'cancelled' ? `<a class="btn btn-ghost btn-sm" href="${esc(docUrl(r))}">📄 ${esc(docName(r))}</a>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm" data-open-chat="${esc(r.id)}">💬 Message us${unread[r.id] ? ` <span class="unread-dot">${unread[r.id]}</span>` : ''}</button>
+          <a class="btn btn-ghost btn-sm" href="${wa}" target="_blank" rel="noopener">WhatsApp us</a>
+          ${r.status === 'submitted' ? '<button type="button" class="btn btn-ghost btn-sm" data-cancel>Cancel request</button>' : ''}
+          ${r.status === 'completed' ? '<a class="btn btn-ghost btn-sm" href="https://www.google.com/maps/place/Tech_Fusion/@16.6847592,74.4734028,17z/data=!4m6!3m5!1s0x3bc0e3c2a33d3b65:0x60e9f92bb39fa436" target="_blank" rel="noopener">Google review</a>' : ''}
         </div>
+        ${chatSection(r)}
+        ${r.status !== 'cancelled' ? mediaSection(r) : ''}
       </article>`;
   }
 
+  const totalUnread = () => Object.values(unread).reduce((a, b) => a + b, 0);
+
   function render(flash) {
-    const active = requests.filter((r) => r.status !== 'cancelled');
+    const active = requests.filter((r) => !closed(r));
     app.innerHTML = `
       <div class="dash-head">
         <div>
           <h1>Hi ${esc(firstName())} 👋</h1>
           <p class="portal-sub">${active.length ? `You have ${active.length} project${active.length > 1 ? 's' : ''} with us.` : 'Ready to start your project?'}</p>
+          ${totalUnread() ? `<p class="portal-sub" style="color:var(--yellow)">💬 You have ${totalUnread()} new message${totalUnread() > 1 ? 's' : ''} from Tech Fusion.</p>` : ''}
         </div>
-        <button type="button" class="btn btn-yellow" data-new>+ Request a project</button>
+        <button type="button" class="btn btn-yellow" data-new>+ Register a project</button>
       </div>
       ${flash ? `<div class="msg msg-ok" role="status">${flash}</div>` : ''}
       <div class="dash-grid">
-        <section aria-label="My project requests">
+        <section aria-label="My projects">
           ${requests.length ? requests.map(requestHtml).join('') : `
             <div class="portal-card empty">
               <div class="big">🛠️</div>
               <h2>No projects yet</h2>
-              <p>Send us your idea — mini or mega, hardware or software. We'll reply with a quote.</p>
-              <p style="margin-top:16px"><button type="button" class="btn btn-yellow" data-new>Request my first project</button></p>
+              <p>Send us your idea — mini or mega, hardware or software. We'll approve it and send you a quotation.</p>
+              <p style="margin-top:16px"><button type="button" class="btn btn-yellow" data-new>Register my first project</button></p>
             </div>`}
         </section>
         <aside>
           <div class="portal-card side-card">
             <h3>How it works</h3>
             <ul>
-              <li><strong>1. Request</strong> — tell us your idea and deadline.</li>
-              <li><strong>2. Quote</strong> — we review it and send a price.</li>
-              <li><strong>3. Finalize</strong> — confirm and pay the advance.</li>
-              <li><strong>4. Build</strong> — we build and test it in our lab.</li>
-              <li><strong>5. Deliver</strong> — working project + report, PPT and viva help.</li>
+              <li><strong>1. Register</strong> — tell us your idea and deadline.</li>
+              <li><strong>2. Approval</strong> — our team reviews and approves it.</li>
+              <li><strong>3. Quotation</strong> — you get the price here and on WhatsApp.</li>
+              <li><strong>4. Pay &amp; build</strong> — every payment shows up here with your balance.</li>
+              <li><strong>5. Complete</strong> — working project, then tell us how we did.</li>
             </ul>
           </div>
           <div class="portal-card side-card">
@@ -135,20 +218,153 @@
 
   async function refresh(flash) {
     try {
-      await loadRequests();
+      await loadAll();
       render(flash);
     } catch (err) {
       app.innerHTML = `<div class="portal-card portal-notice"><h2>Could not load your projects</h2><p>${esc(err.message || err)}</p><p><button type="button" class="btn btn-yellow" onclick="location.reload()">Try again</button></p></div>`;
     }
   }
 
-  // ── New request modal ──
+  function rerenderCard(id) {
+    const card = app.querySelector(`.req[data-id="${CSS.escape(id)}"]`);
+    const r = requests.find((x) => x.id === id);
+    if (card && r) card.outerHTML = requestHtml(r);
+  }
+
+  async function loadMediaFor(id, note) {
+    try {
+      media[id] = await TF.loadMedia(id);
+    } catch (err) {
+      media[id] = [];
+    }
+    rerenderCard(id);
+    if (note) {
+      const m = app.querySelector(`[data-media="${CSS.escape(id)}"] [data-media-msg]`);
+      if (m) { m.hidden = false; m.className = 'msg msg-ok'; m.textContent = note; }
+    }
+  }
+
+  // Photos & videos: load when the section is opened.
+  app.addEventListener('toggle', (e) => {
+    const d = e.target.closest && e.target.closest('[data-details]');
+    if (!d) return;
+    const id = d.dataset.details;
+    if (d.open) {
+      if (openDetails.has(id)) return;
+      openDetails.add(id);
+      rerenderCard(id);
+      if (!media[id]) loadMediaFor(id);
+    } else {
+      openDetails.delete(id);
+    }
+  }, true);
+
+  // ── Chat ──
+  async function openChat(id) {
+    try {
+      chats[id] = await TF.loadChat(id);
+    } catch (err) {
+      chats[id] = [];
+    }
+    if (unread[id]) { await TF.markChatRead(id, false); unread[id] = 0; }
+    rerenderCard(id);
+    const box = app.querySelector(`[data-chat="${CSS.escape(id)}"]`);
+    if (box) {
+      const log = box.querySelector('.chat-log');
+      log.scrollTop = log.scrollHeight;
+    }
+    const head = app.querySelector('.dash-head');
+    if (head && !totalUnread()) head.querySelectorAll('.portal-sub[style]').forEach((el) => el.remove());
+  }
+
+  app.addEventListener('toggle', (e) => {
+    const d = e.target.closest && e.target.closest('[data-chat-details]');
+    if (!d) return;
+    const id = d.dataset.chatDetails;
+    if (d.open) {
+      if (openChats.has(id)) return;
+      openChats.add(id);
+      rerenderCard(id);
+      openChat(id).then(() => {
+        const ta = app.querySelector(`[data-chat="${CSS.escape(id)}"] textarea`);
+        if (ta && window.matchMedia('(pointer: fine)').matches) ta.focus();
+      });
+    } else {
+      openChats.delete(id);
+    }
+  }, true);
+
+  app.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-open-chat]');
+    if (!b) return;
+    const d = app.querySelector(`[data-chat-details="${CSS.escape(b.dataset.openChat)}"]`);
+    if (!d) return;
+    d.open = true;
+    d.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  TF.wireChat(app, {
+    asAdmin: false,
+    onSent: async (id, row) => {
+      const list = chats[id] || (chats[id] = []);
+      // Email Tech Fusion only for the first message they have not read yet (no flood of emails).
+      const waiting = list.some((m) => !m.from_admin && !m.read_at);
+      if (!list.some((m) => m.id === row.id)) list.push(row);
+      TF.updateChatLog(app, id, list, false);
+      if (!waiting) {
+        const r = requests.find((x) => x.id === id);
+        TF.sendMail({
+          subject: `💬 New message — ${r.ref} ${r.project_title}`,
+          toEmail: user.email,
+          toName: r.student_name,
+          fields: { 'Request ID': r.ref, From: `${r.student_name} (${user.email})`, Message: row.body, 'Reply in admin panel': TF.pageUrl(`admin.html?id=${r.id}`) },
+        });
+      }
+    },
+  });
+
+  // New messages from Tech Fusion, live.
+  function gotMessage(m) {
+    if (!m || !requests.some((r) => r.id === m.request_id)) return;
+    const id = m.request_id;
+    if (chats[id] && !chats[id].some((x) => x.id === m.id)) chats[id].push(m);
+    if (!m.from_admin) { if (openChats.has(id)) TF.updateChatLog(app, id, chats[id], false); return; }
+    if (openChats.has(id) && document.visibilityState === 'visible') {
+      TF.updateChatLog(app, id, chats[id], false);
+      TF.markChatRead(id, false);
+    } else {
+      unread[id] = (unread[id] || 0) + 1;
+      if (!openChats.has(id)) rerenderCard(id);
+    }
+  }
+  async function pollChats() {
+    const old = unread;
+    unread = await TF.unreadCounts(false);
+    for (const id of openChats) {
+      const before = (chats[id] || []).length;
+      chats[id] = await TF.loadChat(id).catch(() => chats[id] || []);
+      if (chats[id].length !== before) { TF.updateChatLog(app, id, chats[id], false); TF.markChatRead(id, false); unread[id] = 0; }
+    }
+    requests.forEach((r) => { if (!openChats.has(r.id) && (old[r.id] || 0) !== (unread[r.id] || 0)) rerenderCard(r.id); });
+  }
+  TF.watchChat(gotMessage, pollChats);
+
+  TF.wireMedia(app, { getMedia: (id) => media[id] || [], onChange: (id, note) => loadMediaFor(id, note) });
+
+  // ── Register modal ──
   const modal = document.getElementById('new-modal');
   const form = document.getElementById('new-form');
   const newMsg = document.getElementById('new-msg');
   const count = form.querySelector('[data-count]');
+  const submitLabel = 'Register & get booking confirmation';
   form.description.addEventListener('input', () => { count.textContent = form.description.value.length; });
   form.deadline.min = new Date().toISOString().slice(0, 10);
+  const photoCount = form.querySelector('[data-photo-count]');
+  const showPhotoCount = () => {
+    const n = form.photos.files.length;
+    photoCount.textContent = n ? `${n} photo${n > 1 ? 's' : ''} chosen` : 'No photos chosen';
+  };
+  form.photos.addEventListener('change', showPhotoCount);
 
   function openNew() {
     newMsg.hidden = true;
@@ -162,8 +378,37 @@
   }
   function closeNew() { modal.hidden = true; document.body.style.overflow = ''; }
 
+  // ── "Registered!" dialog: confirmation by email (automatic) and WhatsApp (one tap) ──
+  const done = document.getElementById('done-modal');
+  const closeDone = () => { done.hidden = true; document.body.style.overflow = ''; };
+  function showDone(r, mail, mediaNote) {
+    const b = TFInvoice.fromRequest(r, []);
+    document.getElementById('done-ref').textContent = r.ref;
+    document.getElementById('done-title').textContent = r.project_title;
+    document.getElementById('done-doc').href = docUrl(r);
+    document.getElementById('done-wa').href = TF.whatsappLink(TFInvoice.whatsappText(b, docUrl(r)));
+    const st = document.getElementById('done-mail');
+    st.className = `msg ${mail === 'failed' ? 'msg-error' : 'msg-ok'}`;
+    st.textContent = mail === 'sent'
+      ? `✉ Booking confirmation emailed to ${r.email}.`
+      : mail === 'backup'
+        ? '✓ Tech Fusion received your booking. Your confirmation email may be delayed — send it on WhatsApp too.'
+        : 'We could not send the email right now. Please send your booking on WhatsApp so we receive it.';
+    const md = document.getElementById('done-media');
+    md.textContent = mediaNote || '';
+    md.hidden = !mediaNote;
+    done.hidden = false;
+    document.body.style.overflow = 'hidden';
+    document.getElementById('done-wa').focus();
+  }
+  done.addEventListener('click', (e) => {
+    if (e.target === done || e.target.closest('[data-close-done]')) closeDone();
+  });
+
   app.addEventListener('click', async (e) => {
     if (e.target.closest('[data-new]')) { openNew(); return; }
+    const edit = e.target.closest('[data-edit-review]');
+    if (edit) { editingReview.add(edit.dataset.editReview); rerenderCard(edit.dataset.editReview); return; }
     const cancel = e.target.closest('[data-cancel]');
     if (cancel) {
       const id = cancel.closest('[data-id]').dataset.id;
@@ -174,8 +419,44 @@
       refresh('Request cancelled.');
     }
   });
+
+  // Review
+  app.addEventListener('submit', async (e) => {
+    const f = e.target.closest('[data-review]');
+    if (!f) return;
+    e.preventDefault();
+    const id = f.dataset.review;
+    const rating = f.querySelector('[name="rating"]:checked');
+    const msg = f.querySelector('[data-review-msg]');
+    if (!rating) { msg.hidden = false; msg.textContent = 'Please choose 1 to 5 stars.'; return; }
+    const row = { request_id: id, rating: Number(rating.value), feedback: f.feedback.value.trim() || null, show_on_site: f.show_on_site.checked };
+    const btn = f.querySelector('[type="submit"]');
+    btn.disabled = true;
+    const existing = reviewOf(id);
+    const { error } = existing
+      ? await TF.sb.from('reviews').update({ rating: row.rating, feedback: row.feedback, show_on_site: row.show_on_site }).eq('request_id', id)
+      : await TF.sb.from('reviews').insert(row);
+    btn.disabled = false;
+    if (error) { msg.hidden = false; msg.textContent = `Could not save your review: ${error.message}`; return; }
+    editingReview.delete(id);
+    if (!existing) {
+      const r = requests.find((x) => x.id === id);
+      TF.sendMail({
+        subject: `Review ${row.rating}★ — ${r.ref} ${r.project_title}`,
+        toEmail: user.email,
+        toName: r.student_name,
+        fields: { 'Request ID': r.ref, Rating: `${row.rating} / 5`, Feedback: row.feedback || '-', 'Show on website': row.show_on_site ? 'Yes' : 'No' },
+      });
+    }
+    refresh('Thank you for your review! 🙏');
+  });
+
   modal.addEventListener('click', (e) => { if (e.target === modal || e.target.closest('[data-close]')) closeNew(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.hidden) closeNew(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!modal.hidden) closeNew();
+    if (!done.hidden) closeDone();
+  });
 
   function fail(field, text) {
     newMsg.textContent = text;
@@ -195,6 +476,12 @@
     const phone = v('phone').replace(/[^\d+]/g, '');
     if (phone.replace(/\D/g, '').length < 10) return fail(form.phone, 'Please enter a 10-digit mobile number.');
     if (!v('college')) return fail(form.college, 'Please enter your college name.');
+    // Optional photos and video link.
+    const videoUrl = v('video_url');
+    if (videoUrl && !TF.validVideoUrl(videoUrl)) return fail(form.video_url, 'Please paste a full video link starting with https:// (YouTube, Google Drive, …), or leave it empty.');
+    const photos = [...form.photos.files];
+    if (photos.length > 10) return fail(form.photos, 'Please choose up to 10 photos.');
+    if (photos.some((f) => !/^image\//.test(f.type))) return fail(form.photos, 'Photos must be JPG, PNG or WebP images.');
 
     const row = {
       student_name: v('student_name'),
@@ -211,10 +498,9 @@
     };
 
     const btn = form.querySelector('[type="submit"]');
-    btn.disabled = true; btn.textContent = 'Sending…';
+    btn.disabled = true; btn.textContent = 'Registering…';
     const { data, error } = await TF.sb.from('project_requests').insert(row).select().single();
-    btn.disabled = false; btn.textContent = 'Send request';
-    if (error) return fail(null, `Could not send your request: ${error.message}`);
+    if (error) { btn.disabled = false; btn.textContent = submitLabel; return fail(null, `Could not register your project: ${error.message}`); }
 
     // Remember the student's details for next time (best effort).
     TF.sb.from('profiles').update({
@@ -222,12 +508,34 @@
     }).eq('id', user.id).then(() => {});
     profile = { ...profile, full_name: row.student_name, phone: row.phone, college: row.college, branch: row.branch };
 
-    // Email Tech Fusion, and a confirmation to the student.
-    TF.sendMail({
-      subject: `New project request ${data.ref} — ${data.project_title}`,
+    // Save the optional photos and video link (the project is already registered if one of these fails).
+    let photosAdded = 0;
+    let videoAdded = false;
+    const failed = [];
+    if (videoUrl) {
+      btn.textContent = 'Adding video link…';
+      try { await TF.addVideo(data.id, videoUrl, v('video_caption')); videoAdded = true; } catch (err) { failed.push('the video link'); }
+    }
+    for (let i = 0; i < photos.length; i += 1) {
+      btn.textContent = `Uploading photo ${i + 1} of ${photos.length}…`;
+      try { await TF.addPhoto(data.id, photos[i], ''); photosAdded += 1; } catch (err) { failed.push(photos[i].name); }
+    }
+    const mediaNote = [
+      (photosAdded || videoAdded) ? `📷 ${[photosAdded ? `${photosAdded} photo${photosAdded > 1 ? 's' : ''}` : '', videoAdded ? 'a video link' : ''].filter(Boolean).join(' and ')} added to your project.` : '',
+      failed.length ? `Could not add ${failed.join(', ')} — you can add ${failed.length > 1 ? 'them' : 'it'} again in My Projects → Project photos & video links.` : '',
+    ].filter(Boolean).join(' ');
+
+    // Keep a copy of the booking confirmation.
+    try { TFInvoice.download(TFInvoice.fromRequest(data, [])); } catch (err) { /* the link still works */ }
+
+    // Email: Tech Fusion gets the booking, the student gets the confirmation (auto-reply).
+    btn.textContent = 'Sending confirmation…';
+    const link = docUrl(data);
+    const mail = await TF.sendMail({
+      subject: `New project ${data.ref} — ${data.project_title} (waiting for approval)`,
       toEmail: user.email,
       toName: row.student_name,
-      reply: `Hi ${row.student_name},\n\nThanks for your project request "${data.project_title}" (${data.ref}). Our team will review it and send you a quote, usually within 24 hours.\n\nTrack it any time: ${TF.pageUrl('dashboard.html')}\n\n— Team Tech Fusion, Ichalkaranji\nWhatsApp: +91 96896 33915`,
+      reply: `Hi ${row.student_name},\n\nThank you for registering your project "${data.project_title}" with Tech Fusion.\n\nBooking ID: ${data.ref}\nStatus: Waiting for approval\n\nYour booking confirmation: ${link}\n(Log in with this email to open it.)\n\nOur team will review and approve your project, usually within 24 hours. You will then get your price quotation in My Projects.\n\n— Team Tech Fusion, Ichalkaranji\nWhatsApp: +91 96896 33915`,
       fields: {
         'Request ID': data.ref,
         Phone: row.phone,
@@ -239,22 +547,29 @@
         Budget: row.budget || '-',
         Deadline: row.deadline || '-',
         Description: row.description,
-        'Admin panel': TF.pageUrl('admin.html'),
+        'Photos / video links': `${photosAdded} photo(s)${videoAdded ? ` + video: ${videoUrl}` : ''}`,
+        'Booking document': link,
+        'Approve in admin panel': TF.pageUrl(`admin.html?id=${data.id}`),
       },
     });
+    btn.disabled = false; btn.textContent = submitLabel;
 
     form.reset();
     count.textContent = '0';
+    showPhotoCount();
     closeNew();
-    refresh(`Request <strong>${esc(data.ref)}</strong> sent! We'll review it and send your quote soon.`);
+    await refresh(`Project registered! Booking ID <strong>${esc(data.ref)}</strong> — waiting for approval.`);
+    showDone(data, mail, mediaNote);
   });
 
   await loadProfile();
   await refresh();
   if (new URLSearchParams(window.location.search).get('new') === '1') openNew();
 
-  // Pick up changes made by the admin when the student comes back to the tab.
+  // Pick up changes made by Tech Fusion when the student comes back to the tab
+  // (not while they are typing a review or working with photos).
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && modal.hidden) refresh();
+    if (document.visibilityState === 'visible' && modal.hidden && done.hidden && !editingReview.size
+        && !openDetails.size && !openChats.size && ![...app.querySelectorAll('[data-review] textarea')].some((t) => t.value)) refresh();
   });
 })();

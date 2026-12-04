@@ -13,16 +13,295 @@
   const WHATSAPP = '919689633915';
   const WEB3FORMS_KEY = '52d1851d-042a-42e7-a43d-a26cedfd09fe';
 
+  // The project journey, in order (rejected / cancelled are end states outside it).
   const STATUSES = [
-    { key: 'submitted', label: 'Submitted' },
-    { key: 'under_review', label: 'Under review' },
-    { key: 'quoted', label: 'Quote sent' },
+    { key: 'submitted', label: 'Waiting for approval' },
+    { key: 'approved', label: 'Approved' },
+    { key: 'quoted', label: 'Quotation' },
     { key: 'finalized', label: 'Finalized' },
     { key: 'in_progress', label: 'In progress' },
-    { key: 'delivered', label: 'Delivered' },
+    { key: 'completed', label: 'Completed' },
   ];
   const STATUS_LABEL = Object.fromEntries(STATUSES.map((s) => [s.key, s.label]));
+  STATUS_LABEL.rejected = 'Not accepted';
   STATUS_LABEL.cancelled = 'Cancelled';
+
+  // Price, paid and balance for a request and its payments.
+  function totals(r, payments = []) {
+    const price = r.final_price ?? r.quoted_price;
+    const paid = payments.reduce((s, p) => s + Number(p.amount || 0), 0);
+    return { price: price === null || price === undefined ? null : Number(price), paid, balance: price == null ? null : Math.max(0, Number(price) - paid) };
+  }
+
+  // Shrinks a photo to at most 1600 px and re-encodes it as JPEG, so uploads stay small (well under 5 MB).
+  async function compressImage(file, max = 1600, quality = 0.82) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = () => reject(new Error('That file is not a photo we can read.'));
+        i.src = url;
+      });
+      const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.naturalWidth * scale);
+      canvas.height = Math.round(img.naturalHeight * scale);
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+      if (!blob) throw new Error('Could not process that photo.');
+      return blob;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  // Accepts YouTube, Google Drive, Instagram and other https links.
+  const validVideoUrl = (u) => /^https:\/\/[^\s/$.?#].[^\s]*$/i.test(String(u || '').trim());
+
+  // ── Project photos & video links, shared by the student dashboard and the admin panel ──
+  async function loadMedia(requestId) {
+    const { data, error } = await sb.from('project_media').select('*').eq('request_id', requestId).order('created_at');
+    if (error) throw error;
+    const rows = data || [];
+    const paths = rows.filter((m) => m.kind === 'photo').map((m) => m.path);
+    if (paths.length) {
+      const { data: signed } = await sb.storage.from('project-media').createSignedUrls(paths, 3600);
+      const byPath = Object.fromEntries((signed || []).map((x) => [x.path, x.signedUrl]));
+      rows.forEach((m) => { if (m.kind === 'photo') m.src = byPath[m.path] || ''; });
+    }
+    return rows;
+  }
+
+  async function addPhoto(requestId, file, caption) {
+    if (!/^image\//.test(file.type)) throw new Error('Please choose a photo (JPG, PNG or WebP).');
+    const blob = await compressImage(file);
+    const path = `${requestId}/${(crypto.randomUUID ? crypto.randomUUID() : String(Date.now()))}.jpg`;
+    const up = await sb.storage.from('project-media').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+    if (up.error) throw up.error;
+    const { error } = await sb.from('project_media').insert({ request_id: requestId, kind: 'photo', path, caption: caption || null });
+    if (error) {
+      await sb.storage.from('project-media').remove([path]);
+      throw error;
+    }
+  }
+
+  async function addVideo(requestId, url, caption) {
+    if (!validVideoUrl(url)) throw new Error('Please paste a full link starting with https:// (YouTube, Google Drive, …).');
+    const { error } = await sb.from('project_media').insert({ request_id: requestId, kind: 'video', url: url.trim(), caption: caption || null });
+    if (error) throw error;
+  }
+
+  async function removeMedia(m) {
+    const { data, error } = await sb.from('project_media').delete().eq('id', m.id).select('id');
+    if (error) throw error;
+    if (!data || !data.length) throw new Error('You can only remove items you added.');
+    if (m.kind === 'photo') await sb.storage.from('project-media').remove([m.path]);
+  }
+
+  // HTML for the media list + add forms. canRemove(m) decides which items get a Remove button.
+  function mediaHtml(requestId, media, { canAdd, canRemove }) {
+    const photos = media.filter((m) => m.kind === 'photo');
+    const videos = media.filter((m) => m.kind === 'video');
+    return `
+      <div class="media" data-media="${esc(requestId)}">
+        ${photos.length ? `<div class="media-photos">${photos.map((m) => `
+          <figure>
+            <a href="${esc(m.src)}" target="_blank" rel="noopener"><img src="${esc(m.src)}" alt="${esc(m.caption || 'Project photo')}" loading="lazy"></a>
+            ${m.caption ? `<figcaption>${esc(m.caption)}</figcaption>` : ''}
+            ${canRemove(m) ? `<button type="button" class="media-x" data-remove-media="${esc(m.id)}" aria-label="Remove photo">×</button>` : ''}
+          </figure>`).join('')}</div>` : ''}
+        ${videos.length ? `<ul class="media-videos">${videos.map((m) => `
+          <li><a href="${esc(m.url)}" target="_blank" rel="noopener">▶ ${esc(m.caption || m.url)}</a>
+            ${canRemove(m) ? `<button type="button" class="link-btn" data-remove-media="${esc(m.id)}">Remove</button>` : ''}</li>`).join('')}</ul>` : ''}
+        ${!photos.length && !videos.length ? '<p class="media-empty">No photos or video links yet.</p>' : ''}
+        ${canAdd ? `
+        <div class="media-add">
+          <form class="pform media-form" data-add-video="${esc(requestId)}" novalidate>
+            <label>Video link (YouTube, Google Drive…)
+              <input type="url" name="url" placeholder="https://youtu.be/…" maxlength="500">
+            </label>
+            <label>Title (optional)
+              <input type="text" name="caption" maxlength="120" placeholder="e.g. Working demo">
+            </label>
+            <button type="submit" class="btn btn-ghost btn-sm">Add video link</button>
+          </form>
+          <form class="pform media-form" data-add-photo="${esc(requestId)}" novalidate>
+            <label>Photos (up to 10, JPG / PNG)
+              <input type="file" name="file" accept="image/*" multiple>
+            </label>
+            <label>Caption (optional)
+              <input type="text" name="caption" maxlength="120" placeholder="e.g. Circuit wiring">
+            </label>
+            <button type="submit" class="btn btn-ghost btn-sm">Upload photos</button>
+          </form>
+        </div>
+        <p class="msg" data-media-msg hidden></p>` : ''}
+      </div>`;
+  }
+
+  // Wires the add / remove controls inside `root` (event delegation). onChange(requestId) re-renders.
+  function wireMedia(root, { getMedia, onChange }) {
+    const say = (box, text, ok) => {
+      const m = box.querySelector('[data-media-msg]');
+      if (!m) { if (!ok) window.alert(text); return; }
+      m.hidden = false; m.className = `msg ${ok ? 'msg-ok' : 'msg-error'}`; m.textContent = text;
+    };
+    root.addEventListener('submit', async (e) => {
+      const f = e.target;
+      const box = f.closest('[data-media]');
+      if (!box || !(f.dataset.addVideo || f.dataset.addPhoto)) return;
+      e.preventDefault();
+      const rid = box.dataset.media;
+      const btn = f.querySelector('[type="submit"]');
+      btn.disabled = true;
+      try {
+        if (f.dataset.addVideo) {
+          await addVideo(rid, f.url.value, f.caption.value.trim());
+        } else {
+          const files = [...f.file.files];
+          if (!files.length) throw new Error('Choose one or more photos first.');
+          for (let i = 0; i < files.length; i += 1) {
+            btn.textContent = `Uploading ${i + 1} of ${files.length}…`;
+            await addPhoto(rid, files[i], f.caption.value.trim());
+          }
+        }
+        await onChange(rid, 'Added.');
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = f.dataset.addVideo ? 'Add video link' : 'Upload photos';
+        say(box, err.message || String(err), false);
+      }
+    });
+    root.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-remove-media]');
+      if (!b) return;
+      const box = b.closest('[data-media]');
+      const m = getMedia(box.dataset.media).find((x) => x.id === b.dataset.removeMedia);
+      if (!m || !window.confirm(`Remove this ${m.kind === 'photo' ? 'photo' : 'video link'}?`)) return;
+      b.disabled = true;
+      try {
+        await removeMedia(m);
+        await onChange(box.dataset.media, 'Removed.');
+      } catch (err) {
+        b.disabled = false;
+        say(box, err.message || String(err), false);
+      }
+    });
+  }
+
+  // ── Chat: one conversation per project between the student and Tech Fusion ──
+  async function loadChat(requestId) {
+    const { data, error } = await sb.from('chat_messages').select('*').eq('request_id', requestId).order('created_at');
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function sendChat(requestId, body, asAdmin) {
+    const text = String(body || '').trim();
+    if (!text) throw new Error('Type a message first.');
+    if (text.length > 2000) throw new Error('Please keep a message under 2000 characters.');
+    const { data, error } = await sb.from('chat_messages').insert({ request_id: requestId, body: text, from_admin: !!asAdmin }).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  // Marks the other side's messages as read.
+  async function markChatRead(requestId, asAdmin) {
+    await sb.rpc('mark_chat_read', { rid: requestId, as_admin: !!asAdmin });
+  }
+
+  // { requestId: number of unread messages from the other side }
+  async function unreadCounts(asAdmin) {
+    const { data, error } = await sb.from('chat_messages').select('request_id').is('read_at', null).eq('from_admin', !asAdmin).limit(5000);
+    if (error) return {};
+    return (data || []).reduce((m, x) => { m[x.request_id] = (m[x.request_id] || 0) + 1; return m; }, {});
+  }
+
+  // Calls onMessage(row) for every new message this user may see. Live via Supabase Realtime,
+  // with a slow poll as a safety net. Returns a stop() function.
+  function watchChat(onMessage, onPoll) {
+    let channel = null;
+    try {
+      channel = sb.channel('chat-messages')
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, (payload) => onMessage(payload.new))
+        .subscribe();
+    } catch (err) { channel = null; }
+    const timer = setInterval(() => { if (document.visibilityState === 'visible' && onPoll) onPoll(); }, 20000);
+    return () => { clearInterval(timer); if (channel) sb.removeChannel(channel); };
+  }
+
+  const chatTime = (v) => new Date(v).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+  function chatLogHtml(messages, asAdmin) {
+    if (!messages.length) {
+      return `<p class="chat-empty">${asAdmin ? 'No messages yet. Write to the student below.' : 'No messages yet. Ask us anything about your project — we usually reply the same day.'}</p>`;
+    }
+    return messages.map((m) => {
+      const mine = m.from_admin === !!asAdmin;
+      const who = mine ? 'You' : (m.from_admin ? 'Tech Fusion' : (m.sender_name || 'Student'));
+      return `
+        <div class="chat-msg ${mine ? 'mine' : 'theirs'}">
+          <div class="chat-bubble">${esc(m.body)}</div>
+          <div class="chat-meta">${esc(who)} · ${chatTime(m.created_at)}${mine && m.read_at ? ' · Seen' : ''}</div>
+        </div>`;
+    }).join('');
+  }
+
+  function chatHtml(requestId, messages, { asAdmin = false, notifyLabel = '' } = {}) {
+    return `
+      <div class="chat" data-chat="${esc(requestId)}">
+        <div class="chat-log" aria-live="polite">${chatLogHtml(messages, asAdmin)}</div>
+        <form class="chat-form" novalidate>
+          <textarea name="body" rows="2" maxlength="2000" placeholder="Type a message…" aria-label="Message"></textarea>
+          <button type="submit" class="btn btn-yellow btn-sm">Send</button>
+          ${notifyLabel ? `<label class="check chat-notify"><input type="checkbox" name="notify" checked> ${esc(notifyLabel)}</label>` : ''}
+          <p class="msg msg-error" data-chat-msg hidden></p>
+        </form>
+      </div>`;
+  }
+
+  // Redraws only the messages of an open chat (keeps what is being typed) and scrolls to the newest.
+  function updateChatLog(root, requestId, messages, asAdmin) {
+    const box = root.querySelector(`[data-chat="${CSS.escape(requestId)}"]`);
+    if (!box) return false;
+    const log = box.querySelector('.chat-log');
+    log.innerHTML = chatLogHtml(messages, asAdmin);
+    log.scrollTop = log.scrollHeight;
+    return true;
+  }
+
+  // Send on button or Enter (Shift+Enter = new line). onSent(requestId, row, form) runs after a successful send.
+  function wireChat(root, { asAdmin = false, onSent }) {
+    root.addEventListener('submit', async (e) => {
+      const f = e.target.closest('.chat-form');
+      if (!f) return;
+      e.preventDefault();
+      const box = f.closest('[data-chat]');
+      const err = f.querySelector('[data-chat-msg]');
+      const btn = f.querySelector('[type="submit"]');
+      err.hidden = true;
+      btn.disabled = true;
+      try {
+        const row = await sendChat(box.dataset.chat, f.body.value, asAdmin);
+        const notify = !f.notify || f.notify.checked;
+        f.body.value = '';
+        await onSent(box.dataset.chat, row, notify);
+      } catch (ex) {
+        err.hidden = false;
+        err.textContent = `Not sent: ${ex.message || ex}`;
+      }
+      btn.disabled = false;
+      const ta = root.querySelector(`[data-chat="${CSS.escape(box.dataset.chat)}"] textarea`);
+      if (ta) ta.focus();
+    });
+    root.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !e.target.closest('.chat-form')) return;
+      if (window.matchMedia('(pointer: coarse)').matches) return; // phones: Enter makes a new line, tap Send
+      e.preventDefault();
+      e.target.closest('.chat-form').requestSubmit();
+    });
+  }
 
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -35,8 +314,8 @@
   const money = (v) => (v === null || v === undefined || v === '' ? '—'
     : `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`);
 
-  // Absolute URL of another page in the same folder, e.g. pageUrl('dashboard.html').
-  const pageUrl = (name) => new URL(name, window.location.href).href.split('#')[0].split('?')[0];
+  // Absolute URL of another page in the same folder, e.g. pageUrl('dashboard.html?new=1').
+  const pageUrl = (name) => new URL(name, window.location.href).href;
 
   const go = (name) => { window.location.href = name; };
 
@@ -84,6 +363,13 @@
     if (!sb) return false;
     const { data, error } = await sb.rpc('is_admin');
     return !error && data === true;
+  }
+
+  // 'superadmin', 'admin' or 'student' (decided by the database, see supabase/schema.sql).
+  async function myRole() {
+    if (!sb) return 'student';
+    const { data, error } = await sb.rpc('my_role');
+    return !error && typeof data === 'string' ? data : 'student';
   }
 
   async function signOut() {
@@ -156,8 +442,10 @@
   }
 
   window.TF = {
+    totals, compressImage, validVideoUrl, loadMedia, addPhoto, addVideo, removeMedia, mediaHtml, wireMedia,
+    loadChat, sendChat, markChatRead, unreadCounts, watchChat, chatHtml, updateChatLog, wireChat,
     sb, ready, STATUSES, STATUS_LABEL, BUSINESS_EMAIL, WHATSAPP,
     esc, fmtDate, money, pageUrl, go, whatsappLink, waNumber, authMessage,
-    getUser, requireUser, isAdmin, signOut, notConfigured, sendMail, wireHeader,
+    getUser, requireUser, isAdmin, myRole, signOut, notConfigured, sendMail, wireHeader,
   };
 })();

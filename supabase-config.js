@@ -5,6 +5,6 @@
 //             the database rules in supabase/schema.sql decide what each user may read or change.
 // Never put the "service_role" / "secret" key here.
 window.TF_SUPABASE = {
-  url: '',
-  anonKey: '',
+  url: 'https://vlnirzswxstxujqaaksr.supabase.co',
+  anonKey: 'sb_publishable_ngJc4NxAc7-4p1BYPJzVcw_XfbY6eAl',
 };

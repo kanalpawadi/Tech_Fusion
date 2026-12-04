@@ -48,20 +48,19 @@ document.getElementById('enquiry').addEventListener('submit', (e) => {
   window.open(`https://wa.me/919689633915?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
 });
 
-// Student account link: "My Projects" when logged in. Supabase keeps the session in localStorage
-// under sb-<project>-auth-token, so this check needs no extra library on the home page.
+// Student account: "My Projects" in the menu and the register buttons when logged in.
+// Supabase keeps the session in localStorage under sb-<project>-auth-token, so this check
+// needs no extra library on the home page. (Pages behind login check the session for real.)
 (function accountLink() {
   let loggedIn = false;
   try {
     loggedIn = Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k));
-  } catch (err) { /* storage blocked: keep "Student Login" */ }
+  } catch (err) { /* storage blocked: treat as logged out */ }
+  document.querySelectorAll('[data-guest]').forEach((el) => { el.hidden = loggedIn; });
+  document.querySelectorAll('[data-member]').forEach((el) => { el.hidden = !loggedIn; });
   if (!loggedIn) return;
   const nav = document.getElementById('nav-account');
   if (nav) { nav.textContent = 'My Projects'; nav.href = 'dashboard.html'; }
-  document.querySelectorAll('[data-account-link]').forEach((a) => {
-    a.textContent = 'Request it from My Projects';
-    a.href = 'dashboard.html?new=1';
-  });
 })();
 
 // Project filters
@@ -93,115 +92,9 @@ document.querySelectorAll('.card-action[data-filter]').forEach((link) =>
   })
 );
 
-// Project registration -> booking invoice
-const reg = document.getElementById('register-form');
-const regError = reg.querySelector('.form-error');
-const charCount = reg.querySelector('.char-count');
-
-// Keep the counter and the "College" / "Company" labels in step with the form,
-// including after a reset or when the browser restores a half-filled form (Back button).
-function syncRegForm() {
-  charCount.textContent = `${reg.description.value.length} / 2000`;
-  const industry = reg.clientType.value === 'Industry';
-  reg.querySelectorAll('[data-student]').forEach((el) => { el.hidden = industry; });
-  reg.querySelectorAll('[data-industry]').forEach((el) => { el.hidden = !industry; });
-}
-reg.description.addEventListener('input', syncRegForm);
-reg.querySelectorAll('input[name="clientType"]').forEach((r) => r.addEventListener('change', syncRegForm));
-reg.addEventListener('reset', () => setTimeout(syncRegForm)); // values change after the reset event
-window.addEventListener('pageshow', syncRegForm);
-syncRegForm();
-
-reg.querySelectorAll('input[name="projectType"]').forEach((r) =>
-  r.addEventListener('change', () => reg.querySelector('.reg-type').removeAttribute('aria-invalid'))
-);
-
-function regFail(field, message) {
-  regError.textContent = message;
-  regError.hidden = false;
-  if (field) {
-    field.setAttribute('aria-invalid', 'true');
-    field.focus();
-  }
-  return false;
-}
-
-function validateRegistration(f) {
-  f.querySelectorAll('[aria-invalid]').forEach((el) => el.removeAttribute('aria-invalid'));
-  regError.hidden = true;
-
-  const required = [
-    ['fullName', 'Please enter your full name.'],
-    ['organisation', f.clientType.value === 'Industry' ? 'Please enter your company name.' : 'Please enter your college name.'],
-    ['email', 'Please enter your email.'],
-    ['phone', 'Please enter your phone / WhatsApp number.'],
-    ['projectName', 'Please enter the project title.'],
-  ];
-  for (const [name, msg] of required) {
-    if (!f[name].value.trim()) return regFail(f[name], msg);
-  }
-  if (!f.projectType.value) {
-    const group = f.querySelector('.reg-type');
-    group.setAttribute('aria-invalid', 'true');
-    regFail(null, 'Please choose Mini project or Mega project.');
-    f.projectType[0].focus();
-    return false;
-  }
-  if (!f.description.value.trim()) return regFail(f.description, 'Please describe your project.');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email.value.trim())) return regFail(f.email, 'Please enter a valid email address.');
-  const digits = f.phone.value.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
-  if (!/^[6-9]\d{9}$/.test(digits)) return regFail(f.phone, 'Please enter a valid 10-digit Indian mobile number.');
-  if (f.description.value.trim().length < 20) return regFail(f.description, 'Please add a little more detail (at least 20 characters).');
-  if (!f.agree.checked) return regFail(f.agree, 'Please confirm your details are correct.');
-  return true;
-}
-
-const regSubmit = reg.querySelector('.reg-submit');
-
-reg.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const f = e.target;
-  if (regSubmit.disabled || !validateRegistration(f)) return;
-
-  const v = (name) => f[name].value.trim();
-  const phone = f.phone.value.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
-  const booking = {
-    id: TFInvoice.newBookingId(),
-    createdAt: new Date().toISOString(),
-    clientType: f.clientType.value,
-    fullName: v('fullName'),
-    organisation: v('organisation'),
-    department: v('department'),
-    email: v('email'),
-    phone: `+91 ${phone.slice(0, 5)} ${phone.slice(5)}`,
-    city: v('city'),
-    projectName: v('projectName'),
-    projectType: f.projectType.value,
-    description: v('description'),
-  };
-
-  try {
-    const saved = JSON.parse(localStorage.getItem('tf-bookings') || '[]');
-    saved.push({ id: booking.id, projectName: booking.projectName, createdAt: booking.createdAt });
-    localStorage.setItem('tf-bookings', JSON.stringify(saved.slice(-20)));
-  } catch (err) { /* storage unavailable: the invoice link still carries the booking */ }
-
-  TFInvoice.download(booking);
-
-  const hash = TFInvoice.encode(booking);
-  const invoiceUrl = new URL(`invoice.html#${hash}`, window.location.href).href;
-  regSubmit.disabled = true;
-  regSubmit.textContent = 'Sending confirmation…';
-  const mail = await TFInvoice.sendEmails(booking, invoiceUrl);
-  regSubmit.disabled = false;
-  regSubmit.textContent = 'Submit & get invoice';
-
-  TFInvoice.navigate(`invoice.html?mail=${mail}#${hash}`);
-});
-
 // Hide the floating WhatsApp button while a form's submit area is on screen
 const waFloat = document.querySelector('.wa-float');
-const submitButtons = document.querySelectorAll('.reg-submit, #enquiry button[type="submit"]');
+const submitButtons = document.querySelectorAll('#enquiry button[type="submit"]');
 function updateWaFloat() {
   const onScreen = [...submitButtons].some((btn) => {
     const r = btn.getBoundingClientRect();

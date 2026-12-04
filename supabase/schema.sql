@@ -3,33 +3,139 @@
 -- It is safe to run again: it only creates what is missing and replaces the rules.
 
 -- ─────────────────────────────────────────────────────────────
--- 1. Admins: anyone whose (verified) email is in this list can open admin.html.
---    Add more with:  insert into public.admins (email) values ('someone@gmail.com');
+-- 1. Team roles
+--    superadmin (owner): everything — all admin work, add/remove/promote admins, delete requests.
+--    admin:              manage project requests, add new admins (not remove them, not make superadmins).
+--    Everyone else is a student.
+--    Manage the team from admin.html → Team. Rules that always hold:
+--      • nobody can remove or demote themselves
+--      • the last superadmin can never be removed or demoted
 -- ─────────────────────────────────────────────────────────────
 create table if not exists public.admins (
   email text primary key check (email = lower(email))
 );
-insert into public.admins (email) values ('techfusionteamwork@gmail.com')
-  on conflict do nothing;
+alter table public.admins add column if not exists role text not null default 'admin';
+alter table public.admins add column if not exists added_by text;
+alter table public.admins add column if not exists created_at timestamptz not null default now();
+alter table public.admins drop constraint if exists admins_role_check;
+alter table public.admins add constraint admins_role_check check (role in ('admin', 'superadmin'));
+
+-- Owner (superadmin) and the business inbox (admin).
+insert into public.admins (email, role, added_by) values ('kanalpawadi@gmail.com', 'superadmin', 'setup')
+  on conflict (email) do update set role = 'superadmin';
+insert into public.admins (email, role, added_by) values ('techfusionteamwork@gmail.com', 'admin', 'setup')
+  on conflict (email) do nothing;
 
 alter table public.admins enable row level security;
--- No policies: nobody can read or change this list from the website. Edit it in the SQL Editor only.
+-- No table policies: the website reads and changes this list only through the functions below.
+
+-- The logged-in user's email, only if it has been confirmed (so nobody can sign up with an
+-- admin's address and skip email confirmation). Google sign-ins are always confirmed.
+create or replace function public.current_email()
+returns text
+language sql stable security definer set search_path = public
+as $$
+  select lower(u.email) from auth.users u
+  where u.id = auth.uid() and u.email_confirmed_at is not null;
+$$;
+
+-- 'superadmin', 'admin' or 'student'.
+create or replace function public.my_role()
+returns text
+language sql stable security definer set search_path = public
+as $$
+  select coalesce((select a.role from public.admins a where a.email = public.current_email()), 'student');
+$$;
 
 create or replace function public.is_admin()
 returns boolean
 language sql stable security definer set search_path = public
+as $$ select public.my_role() in ('admin', 'superadmin'); $$;
+
+create or replace function public.is_superadmin()
+returns boolean
+language sql stable security definer set search_path = public
+as $$ select public.my_role() = 'superadmin'; $$;
+
+grant execute on function public.my_role(), public.is_admin(), public.is_superadmin() to authenticated;
+revoke execute on function public.current_email() from public, anon;
+
+-- Team list (admins and superadmins only).
+create or replace function public.list_admins()
+returns table (email text, role text, added_by text, created_at timestamptz)
+language plpgsql stable security definer set search_path = public
 as $$
-  select exists (
-    select 1 from public.admins a
-    where a.email = lower(coalesce(auth.jwt() ->> 'email', ''))
-  )
-  -- The email must be confirmed, so nobody can sign up with the admin address and skip the check.
-  and exists (
-    select 1 from auth.users u
-    where u.id = auth.uid() and u.email_confirmed_at is not null
-  );
+begin
+  if not public.is_admin() then raise exception 'Only admins can see the team.'; end if;
+  return query select a.email, a.role, a.added_by, a.created_at from public.admins a
+    order by (a.role = 'superadmin') desc, a.created_at;
+end;
 $$;
-grant execute on function public.is_admin() to authenticated;
+
+-- Add a team member. Admins may add admins; only a superadmin may add a superadmin.
+create or replace function public.add_admin(new_email text, new_role text default 'admin')
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare
+  e text := lower(trim(new_email));
+begin
+  if not public.is_admin() then raise exception 'Only admins can add team members.'; end if;
+  if e !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'That is not a valid email.'; end if;
+  if new_role not in ('admin', 'superadmin') then raise exception 'Unknown role.'; end if;
+  if new_role = 'superadmin' and not public.is_superadmin() then
+    raise exception 'Only a superadmin can add a superadmin.';
+  end if;
+  if exists (select 1 from public.admins where email = e) then
+    raise exception '% is already on the team.', e;
+  end if;
+  insert into public.admins (email, role, added_by) values (e, new_role, public.current_email());
+end;
+$$;
+
+-- Change a member's role (superadmin only).
+create or replace function public.set_admin_role(target_email text, new_role text)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare
+  e text := lower(trim(target_email));
+begin
+  if not public.is_superadmin() then raise exception 'Only a superadmin can change roles.'; end if;
+  if new_role not in ('admin', 'superadmin') then raise exception 'Unknown role.'; end if;
+  if e = public.current_email() then raise exception 'You cannot change your own role.'; end if;
+  if not exists (select 1 from public.admins where email = e) then raise exception '% is not on the team.', e; end if;
+  if new_role = 'admin'
+     and (select role from public.admins where email = e) = 'superadmin'
+     and (select count(*) from public.admins where role = 'superadmin') <= 1 then
+    raise exception 'There must always be at least one superadmin.';
+  end if;
+  update public.admins set role = new_role where email = e;
+end;
+$$;
+
+-- Remove a member (superadmin only).
+create or replace function public.remove_admin(target_email text)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare
+  e text := lower(trim(target_email));
+begin
+  if not public.is_superadmin() then raise exception 'Only a superadmin can remove team members.'; end if;
+  if e = public.current_email() then raise exception 'You cannot remove yourself.'; end if;
+  if (select role from public.admins where email = e) = 'superadmin'
+     and (select count(*) from public.admins where role = 'superadmin') <= 1 then
+    raise exception 'There must always be at least one superadmin.';
+  end if;
+  delete from public.admins where email = e;
+end;
+$$;
+
+grant execute on function public.list_admins(), public.add_admin(text, text),
+  public.set_admin_role(text, text), public.remove_admin(text) to authenticated;
+revoke execute on function public.list_admins(), public.add_admin(text, text),
+  public.set_admin_role(text, text), public.remove_admin(text) from anon;
 
 -- ─────────────────────────────────────────────────────────────
 -- 2. Profiles: one row per student, filled from the sign-up form or Google.
@@ -77,10 +183,12 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
+
 -- ─────────────────────────────────────────────────────────────
 -- 3. Project requests
---    Status flow: submitted → under_review → quoted → finalized → in_progress → delivered
---    (or cancelled at any point).
+--    Status flow:
+--      submitted (waiting for approval) → approved → quoted → finalized → in_progress → completed
+--      or rejected (by Tech Fusion) / cancelled (by the student while still waiting).
 -- ─────────────────────────────────────────────────────────────
 create table if not exists public.project_requests (
   id            uuid primary key default gen_random_uuid(),
@@ -101,24 +209,44 @@ create table if not exists public.project_requests (
   budget        text check (char_length(budget) <= 40),
 
   -- Filled by Tech Fusion (students can read but never change these)
-  status            text not null default 'submitted'
-                    check (status in ('submitted', 'under_review', 'quoted', 'finalized', 'in_progress', 'delivered', 'cancelled')),
+  status            text not null default 'submitted',
   quoted_price      numeric(10, 2) check (quoted_price >= 0),
   final_price       numeric(10, 2) check (final_price >= 0),
-  advance_amount    numeric(10, 2) check (advance_amount >= 0),
   components        text check (char_length(components) <= 2000),
   expected_delivery date,
   admin_message     text check (char_length(admin_message) <= 2000),
-  finalized_at      timestamptz,
 
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now()
 );
 
+-- Columns added after the first version (safe to re-run).
+alter table public.project_requests add column if not exists approved_at  timestamptz;
+alter table public.project_requests add column if not exists finalized_at timestamptz;
+alter table public.project_requests add column if not exists completed_at timestamptz;
+
+-- Status names used by the first version → current names.
+alter table public.project_requests drop constraint if exists project_requests_status_check;
+update public.project_requests set status = 'approved'  where status = 'under_review';
+update public.project_requests set status = 'completed' where status = 'delivered';
+alter table public.project_requests add constraint project_requests_status_check
+  check (status in ('submitted', 'approved', 'quoted', 'finalized', 'in_progress', 'completed', 'rejected', 'cancelled'));
+
 create index if not exists project_requests_student_idx on public.project_requests (student_id, created_at desc);
 create index if not exists project_requests_status_idx  on public.project_requests (status, created_at desc);
 
 alter table public.project_requests enable row level security;
+
+-- True for the request's own student and for admins.
+create or replace function public.can_access_request(rid uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select public.is_admin() or exists (
+    select 1 from public.project_requests r where r.id = rid and r.student_id = auth.uid()
+  );
+$$;
+grant execute on function public.can_access_request(uuid) to authenticated;
 
 drop policy if exists "requests: read own or admin" on public.project_requests;
 create policy "requests: read own or admin" on public.project_requests
@@ -132,11 +260,16 @@ drop policy if exists "requests: admin updates" on public.project_requests;
 create policy "requests: admin updates" on public.project_requests
   for update using (public.is_admin()) with check (public.is_admin());
 
--- Students may cancel their own request while it is still waiting for review.
+-- Students may cancel their own request while it is still waiting for approval.
 drop policy if exists "requests: students cancel early" on public.project_requests;
 create policy "requests: students cancel early" on public.project_requests
-  for update using (student_id = auth.uid() and status in ('submitted', 'under_review'))
+  for update using (student_id = auth.uid() and status = 'submitted')
   with check (student_id = auth.uid() and status = 'cancelled');
+
+-- Only a superadmin may delete a request (everyone else cancels or rejects instead).
+drop policy if exists "requests: superadmin deletes" on public.project_requests;
+create policy "requests: superadmin deletes" on public.project_requests
+  for delete using (public.is_superadmin());
 
 -- Guard: a student's insert/update can never set prices, status (other than cancel) or admin fields.
 create or replace function public.guard_project_request()
@@ -151,19 +284,29 @@ begin
     if not public.is_admin() then
       new.student_id := auth.uid();
       new.status := 'submitted';
-      new.quoted_price := null; new.final_price := null; new.advance_amount := null;
-      new.components := null; new.expected_delivery := null;
-      new.admin_message := null; new.finalized_at := null;
+      new.quoted_price := null; new.final_price := null;
+      new.components := null; new.expected_delivery := null; new.admin_message := null;
+      new.approved_at := null; new.finalized_at := null; new.completed_at := null;
     end if;
   else
     if not public.is_admin() then
-      -- Only the status may change, and only to cancelled (the policy above checks that too).
+      -- A student may only cancel (the policy above checks that too). Anything else is refused,
+      -- never silently turned into a cancellation.
+      if new.status is distinct from 'cancelled' then
+        raise exception 'Only Tech Fusion can change this project.';
+      end if;
       new := old;
       new.status := 'cancelled';
     end if;
     new.id := old.id; new.ref := old.ref; new.student_id := old.student_id; new.created_at := old.created_at;
-    if new.status = 'finalized' and old.status is distinct from 'finalized' then
-      new.finalized_at := now();
+    if new.status is distinct from old.status then
+      if new.status in ('approved', 'quoted', 'finalized', 'in_progress', 'completed') and new.approved_at is null then
+        new.approved_at := now();
+      end if;
+      if new.status in ('finalized', 'in_progress', 'completed') and new.finalized_at is null then
+        new.finalized_at := now();
+      end if;
+      if new.status = 'completed' then new.completed_at := now(); end if;
     end if;
   end if;
   new.updated_at := now();
@@ -176,4 +319,361 @@ create trigger project_requests_guard
   before insert or update on public.project_requests
   for each row execute function public.guard_project_request();
 
--- Nobody deletes requests from the website (cancel instead). Admins can delete in the Table Editor.
+-- ─────────────────────────────────────────────────────────────
+-- 4. Activity history (written automatically; admins read it in the admin panel)
+-- ─────────────────────────────────────────────────────────────
+create table if not exists public.request_events (
+  id         bigint generated always as identity primary key,
+  request_id uuid not null references public.project_requests (id) on delete cascade,
+  actor      text,
+  action     text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists request_events_request_idx on public.request_events (request_id, created_at);
+
+alter table public.request_events enable row level security;
+drop policy if exists "events: admins read" on public.request_events;
+create policy "events: admins read" on public.request_events
+  for select using (public.is_admin());
+-- No insert/update/delete policies: only the triggers below write here.
+
+create or replace function public.log_event(rid uuid, what text)
+returns void
+language sql security definer set search_path = public
+as $$
+  insert into public.request_events (request_id, actor, action)
+  values (rid, coalesce(public.current_email(), 'system'), what);
+$$;
+revoke execute on function public.log_event(uuid, text) from public, anon, authenticated;
+
+create or replace function public.money_text(v numeric)
+returns text
+language sql immutable
+as $$ select '₹' || trim(trailing '.' from trim(trailing '0' from to_char(v, 'FM99,99,99,990.00'))); $$;
+
+create or replace function public.log_request_change()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if tg_op = 'INSERT' then
+    perform public.log_event(new.id, 'Registered the project');
+    return new;
+  end if;
+  if new.status is distinct from old.status then
+    perform public.log_event(new.id, 'Status: ' || old.status || ' → ' || new.status);
+  end if;
+  if new.quoted_price is distinct from old.quoted_price then
+    perform public.log_event(new.id, 'Quotation set to ' || coalesce(public.money_text(new.quoted_price), 'none'));
+  end if;
+  if new.final_price is distinct from old.final_price then
+    perform public.log_event(new.id, 'Final price set to ' || coalesce(public.money_text(new.final_price), 'none'));
+  end if;
+  if new.expected_delivery is distinct from old.expected_delivery then
+    perform public.log_event(new.id, 'Expected delivery set to ' || coalesce(to_char(new.expected_delivery, 'DD Mon YYYY'), 'none'));
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists project_requests_log on public.project_requests;
+create trigger project_requests_log
+  after insert or update on public.project_requests
+  for each row execute function public.log_request_change();
+
+-- ─────────────────────────────────────────────────────────────
+-- 5. Payments — recorded by admins only; the student sees them (paid / balance)
+-- ─────────────────────────────────────────────────────────────
+create table if not exists public.payments (
+  id          uuid primary key default gen_random_uuid(),
+  request_id  uuid not null references public.project_requests (id) on delete cascade,
+  amount      numeric(10, 2) not null check (amount > 0),
+  paid_on     date not null default (now() at time zone 'Asia/Kolkata')::date,
+  method      text not null check (method in ('UPI', 'Cash', 'Bank transfer', 'Card', 'Other')),
+  reference   text check (char_length(reference) <= 80),
+  note        text check (char_length(note) <= 200),
+  recorded_by text,
+  created_at  timestamptz not null default now()
+);
+create index if not exists payments_request_idx on public.payments (request_id, paid_on);
+
+alter table public.payments enable row level security;
+drop policy if exists "payments: read own or admin" on public.payments;
+create policy "payments: read own or admin" on public.payments
+  for select using (public.can_access_request(request_id));
+drop policy if exists "payments: admins add" on public.payments;
+create policy "payments: admins add" on public.payments
+  for insert with check (public.is_admin());
+drop policy if exists "payments: admins remove" on public.payments;
+create policy "payments: admins remove" on public.payments
+  for delete using (public.is_admin());
+-- No update policy: a wrong entry is removed and added again, so the history shows both.
+
+create or replace function public.log_payment()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if tg_op = 'INSERT' then
+    new.recorded_by := public.current_email();
+    new.created_at := now();
+    return new;
+  end if;
+  return old;
+end;
+$$;
+drop trigger if exists payments_stamp on public.payments;
+create trigger payments_stamp before insert on public.payments
+  for each row execute function public.log_payment();
+
+create or replace function public.log_payment_event()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if tg_op = 'INSERT' then
+    perform public.log_event(new.request_id, 'Payment recorded: ' || public.money_text(new.amount) || ' by ' || new.method
+      || coalesce(' (' || new.reference || ')', '') || ' on ' || to_char(new.paid_on, 'DD Mon YYYY'));
+    return new;
+  end if;
+  perform public.log_event(old.request_id, 'Payment removed: ' || public.money_text(old.amount) || ' by ' || old.method
+    || ' on ' || to_char(old.paid_on, 'DD Mon YYYY'));
+  return old;
+end;
+$$;
+drop trigger if exists payments_log on public.payments;
+create trigger payments_log after insert or delete on public.payments
+  for each row execute function public.log_payment_event();
+
+-- ─────────────────────────────────────────────────────────────
+-- 6. Project photos and video links (added by the student or an admin)
+--    Photos live in the private storage bucket "project-media", in a folder named after the request id.
+-- ─────────────────────────────────────────────────────────────
+create table if not exists public.project_media (
+  id         uuid primary key default gen_random_uuid(),
+  request_id uuid not null references public.project_requests (id) on delete cascade,
+  kind       text not null check (kind in ('photo', 'video')),
+  url        text check (char_length(url) <= 500),
+  path       text check (char_length(path) <= 300),
+  caption    text check (char_length(caption) <= 120),
+  added_by   uuid default auth.uid(),
+  created_at timestamptz not null default now(),
+  check ((kind = 'video' and url ~ '^https://' and path is null) or (kind = 'photo' and path is not null and url is null))
+);
+create index if not exists project_media_request_idx on public.project_media (request_id, created_at);
+
+alter table public.project_media enable row level security;
+drop policy if exists "media: read own or admin" on public.project_media;
+create policy "media: read own or admin" on public.project_media
+  for select using (public.can_access_request(request_id));
+drop policy if exists "media: add own or admin" on public.project_media;
+create policy "media: add own or admin" on public.project_media
+  for insert with check (
+    public.can_access_request(request_id)
+    and (kind = 'video' or path like request_id::text || '/%')
+  );
+drop policy if exists "media: remove own or admin" on public.project_media;
+create policy "media: remove own or admin" on public.project_media
+  for delete using (public.is_admin() or (added_by = auth.uid() and public.can_access_request(request_id)));
+
+-- At most 10 photos and 10 video links per project; nothing new on rejected or cancelled projects.
+create or replace function public.guard_project_media()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  new.added_by := auth.uid();
+  new.created_at := now();
+  if (select status from public.project_requests where id = new.request_id) in ('rejected', 'cancelled') then
+    raise exception 'This project is closed.';
+  end if;
+  if (select count(*) from public.project_media m where m.request_id = new.request_id and m.kind = new.kind) >= 10 then
+    raise exception 'You can add up to 10 % per project.', case when new.kind = 'photo' then 'photos' else 'video links' end;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists project_media_guard on public.project_media;
+create trigger project_media_guard before insert on public.project_media
+  for each row execute function public.guard_project_media();
+
+create or replace function public.log_media_event()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  perform public.log_event(new.request_id, case when new.kind = 'photo' then 'Added a photo' else 'Added a video link' end);
+  return new;
+end;
+$$;
+drop trigger if exists project_media_log on public.project_media;
+create trigger project_media_log after insert on public.project_media
+  for each row execute function public.log_media_event();
+
+-- Storage bucket for photos: private, 5 MB per file, images only.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('project-media', 'project-media', false, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do update set public = false, file_size_limit = 5242880,
+  allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp'];
+
+-- Folder name = request id. Read/upload: that request's student or an admin. Delete: the same.
+create or replace function public.can_access_media_path(object_name text)
+returns boolean
+language plpgsql stable security definer set search_path = public
+as $$
+declare
+  rid uuid;
+begin
+  begin
+    rid := split_part(object_name, '/', 1)::uuid;
+  exception when others then
+    return false;
+  end;
+  return public.can_access_request(rid);
+end;
+$$;
+grant execute on function public.can_access_media_path(text) to authenticated;
+
+drop policy if exists "project-media: read" on storage.objects;
+create policy "project-media: read" on storage.objects
+  for select to authenticated using (bucket_id = 'project-media' and public.can_access_media_path(name));
+drop policy if exists "project-media: upload" on storage.objects;
+create policy "project-media: upload" on storage.objects
+  for insert to authenticated with check (bucket_id = 'project-media' and public.can_access_media_path(name));
+drop policy if exists "project-media: delete" on storage.objects;
+create policy "project-media: delete" on storage.objects
+  for delete to authenticated using (bucket_id = 'project-media' and public.can_access_media_path(name));
+
+-- ─────────────────────────────────────────────────────────────
+-- 7. Reviews — one per project, by its student, after the project is completed
+-- ─────────────────────────────────────────────────────────────
+create table if not exists public.reviews (
+  request_id   uuid primary key references public.project_requests (id) on delete cascade,
+  student_id   uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  rating       int not null check (rating between 1 and 5),
+  feedback     text check (char_length(feedback) <= 1000),
+  show_on_site boolean not null default false,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+
+alter table public.reviews enable row level security;
+drop policy if exists "reviews: read own or admin" on public.reviews;
+create policy "reviews: read own or admin" on public.reviews
+  for select using (public.can_access_request(request_id));
+drop policy if exists "reviews: student adds after completion" on public.reviews;
+create policy "reviews: student adds after completion" on public.reviews
+  for insert with check (
+    student_id = auth.uid()
+    and exists (select 1 from public.project_requests r
+                where r.id = request_id and r.student_id = auth.uid() and r.status = 'completed')
+  );
+drop policy if exists "reviews: student edits own" on public.reviews;
+create policy "reviews: student edits own" on public.reviews
+  for update using (student_id = auth.uid()) with check (student_id = auth.uid());
+drop policy if exists "reviews: superadmin removes" on public.reviews;
+create policy "reviews: superadmin removes" on public.reviews
+  for delete using (public.is_superadmin());
+
+create or replace function public.stamp_review()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if tg_op = 'INSERT' then
+    new.student_id := auth.uid();
+    new.created_at := now();
+    perform public.log_event(new.request_id, 'Student review: ' || new.rating || '★');
+  else
+    new.request_id := old.request_id; new.student_id := old.student_id; new.created_at := old.created_at;
+  end if;
+  new.updated_at := now();
+  return new;
+end;
+$$;
+drop trigger if exists reviews_stamp on public.reviews;
+create trigger reviews_stamp before insert or update on public.reviews
+  for each row execute function public.stamp_review();
+
+-- ─────────────────────────────────────────────────────────────
+-- 8. Chat — messages between the student and Tech Fusion, one conversation per project
+--    from_admin = true when sent from the admin panel. read_at is set when the other side opens the chat.
+-- ─────────────────────────────────────────────────────────────
+create table if not exists public.chat_messages (
+  id          uuid primary key default gen_random_uuid(),
+  request_id  uuid not null references public.project_requests (id) on delete cascade,
+  sender_id   uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  sender_name text,
+  from_admin  boolean not null default false,
+  body        text not null check (char_length(btrim(body)) between 1 and 2000),
+  created_at  timestamptz not null default now(),
+  read_at     timestamptz
+);
+create index if not exists chat_messages_request_idx on public.chat_messages (request_id, created_at);
+
+alter table public.chat_messages enable row level security;
+drop policy if exists "chat: read own or admin" on public.chat_messages;
+create policy "chat: read own or admin" on public.chat_messages
+  for select using (public.can_access_request(request_id));
+drop policy if exists "chat: student or admin writes" on public.chat_messages;
+create policy "chat: student or admin writes" on public.chat_messages
+  for insert with check (
+    sender_id = auth.uid() and (
+      (from_admin and public.is_admin())
+      or (not from_admin and exists (select 1 from public.project_requests r
+                                      where r.id = request_id and r.student_id = auth.uid()))
+    )
+  );
+drop policy if exists "chat: superadmin removes" on public.chat_messages;
+create policy "chat: superadmin removes" on public.chat_messages
+  for delete using (public.is_superadmin());
+-- No update policy: messages cannot be edited. read_at is set only through mark_chat_read().
+
+create or replace function public.stamp_chat_message()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  new.sender_id := auth.uid();
+  new.created_at := now();
+  new.read_at := null;
+  new.body := btrim(new.body);
+  if new.from_admin then
+    new.sender_name := 'Tech Fusion';
+  else
+    select coalesce(nullif(p.full_name, ''), r.student_name) into new.sender_name
+      from public.project_requests r left join public.profiles p on p.id = r.student_id
+      where r.id = new.request_id;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists chat_messages_stamp on public.chat_messages;
+create trigger chat_messages_stamp before insert on public.chat_messages
+  for each row execute function public.stamp_chat_message();
+
+-- Marks the other side's messages in a project's chat as read (the student reads admin messages and vice versa).
+create or replace function public.mark_chat_read(rid uuid, as_admin boolean)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if as_admin and not public.is_admin() then return; end if;
+  if not as_admin and not exists (select 1 from public.project_requests r where r.id = rid and r.student_id = auth.uid()) then return; end if;
+  update public.chat_messages set read_at = now()
+    where request_id = rid and read_at is null and from_admin = (not as_admin);
+end;
+$$;
+grant execute on function public.mark_chat_read(uuid, boolean) to authenticated;
+
+-- Live updates: new messages appear without refreshing the page.
+do $$
+begin
+  if not exists (select 1 from pg_publication_tables
+                 where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'chat_messages') then
+    alter publication supabase_realtime add table public.chat_messages;
+  end if;
+exception when undefined_object then
+  null; -- no realtime publication on this database: chat still works, it just refreshes on its own every few seconds
+end;
+$$;

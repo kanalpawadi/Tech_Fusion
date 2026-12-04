@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex">
-  <title>Your Booking Invoice | Tech Fusion</title>
+  <title>Your Booking Document | Tech Fusion</title>
   <link rel="icon" href="favicon.ico">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -34,6 +34,7 @@
     }
     .success h1 { font: 700 clamp(1.5rem, 4vw, 2.2rem) "Space Grotesk", sans-serif; margin: 0 0 6px; }
     .success p { color: #bdbdbd; margin: 0; }
+    .bar [hidden] { display: none; }
     .mail-status {
       display: inline-block; margin: 14px auto 0 !important; padding: 10px 16px; border-radius: 10px;
       font-size: 14px; max-width: 640px;
@@ -47,7 +48,8 @@
     @media (max-width: 640px) {
       .bar { position: static; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
       .bar a, .bar button { padding: 10px 8px; font-size: 13px; text-align: center; }
-      .bar #whatsapp { grid-column: 1 / -1; }
+      .bar #whatsapp, .bar #wa-student { grid-column: 1 / -1; }
+      .bar [hidden] { display: none; }
     }
     @keyframes pop { from { transform: scale(0); } to { transform: scale(1); } }
     .site-fireworks { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
@@ -58,71 +60,92 @@
 </head>
 <body>
   <nav class="bar" id="bar" hidden>
-    <a href="index.html">← Back to site</a>
-    <button type="button" id="download" class="primary">Download invoice</button>
+    <a href="index.html" id="back">← Back to site</a>
+    <button type="button" id="download" class="primary">Download</button>
     <button type="button" id="print">Print / Save PDF</button>
     <a id="whatsapp" target="_blank" rel="noopener">Send to Tech Fusion on WhatsApp</a>
+    <a id="wa-student" target="_blank" rel="noopener" hidden>Send to student on WhatsApp</a>
   </nav>
 
   <section class="success" id="success" hidden>
     <div class="tick" aria-hidden="true">✓</div>
-    <h1 id="success-title">Project registered!</h1>
+    <h1 id="success-title">Your booking document</h1>
     <p id="success-msg"></p>
-    <p id="mail-status" class="mail-status" role="status" hidden></p>
   </section>
 
   <main class="wrap" id="invoice"></main>
 
   <section class="missing" id="missing" hidden>
-    <h1>Invoice not found</h1>
-    <p>This link doesn't contain a booking. Please register your project again.</p>
-    <p><a href="index.html#register">Register a project</a></p>
+    <h1 id="missing-title">Document not found</h1>
+    <p id="missing-msg">This link doesn't contain a booking. Log in to see your projects.</p>
+    <p><a href="dashboard.html" id="missing-link">Go to My Projects</a></p>
   </section>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+  <script src="supabase-config.js?v=2"></script>
+  <script src="portal.js?v=6"></script>
   <script src="fireworks.js?v=4"></script>
-  <script src="invoice.js?v=9"></script>
+  <script src="invoice.js?v=11"></script>
   <script>
-    (function () {
+    (async function () {
       const T = window.TFInvoice;
+      const ref = new URLSearchParams(location.search).get('ref');
+      const missing = (title, msg, link, label) => {
+        document.getElementById('missing-title').textContent = title;
+        document.getElementById('missing-msg').textContent = msg;
+        const a = document.getElementById('missing-link');
+        a.href = link; a.textContent = label;
+        document.getElementById('missing').hidden = false;
+      };
+
       let booking = null;
-      try { booking = T.decode(location.hash.slice(1)); } catch (e) { booking = null; }
+      let isAdmin = false;
+      if (ref) {
+        // Live document from the database: only the project's student or an admin can open it.
+        if (!window.TF || !TF.ready) { missing('Document not available', 'Student accounts are not connected yet.', 'index.html', 'Back to site'); return; }
+        const user = await TF.getUser();
+        if (!user) { location.href = `login.html?next=${encodeURIComponent(`invoice.html?ref=${ref}`)}`; return; }
+        const { data: r } = await TF.sb.from('project_requests').select('*').eq('ref', ref).maybeSingle();
+        if (!r) { missing('Document not found', `No project ${ref} on this account.`, 'dashboard.html', 'Go to My Projects'); return; }
+        const { data: pays } = await TF.sb.from('payments').select('*').eq('request_id', r.id).order('paid_on').order('created_at');
+        booking = T.fromRequest(r, pays || []);
+        isAdmin = await TF.isAdmin();
+        const back = document.getElementById('back');
+        back.href = isAdmin ? `admin.html?id=${r.id}` : 'dashboard.html';
+        back.textContent = isAdmin ? '← Admin panel' : '← My Projects';
+      } else {
+        try { booking = T.decode(location.hash.slice(1)); } catch (e) { booking = null; }
+      }
 
       if (!booking || !booking.id || !booking.projectName) {
         document.getElementById('missing').hidden = false;
         return;
       }
 
-      document.title = `Invoice ${booking.id} | Tech Fusion`;
+      const s = T.summary(booking);
+      const link = ref ? location.href.split('#')[0] : location.href;
+      document.title = `${s.title[0] + s.title.slice(1).toLowerCase()} ${booking.id} | Tech Fusion`;
       document.getElementById('invoice-css').textContent = T.CSS;
       document.getElementById('invoice').innerHTML = T.renderBody(booking);
-      const mail = new URLSearchParams(location.search).get('mail');
-      const status = document.getElementById('mail-status');
-      if (mail) {
-        document.getElementById('success-msg').textContent = `Booking ID ${booking.id} · Your invoice has been downloaded.`;
-        status.hidden = false;
-        if (mail === 'sent') {
-          status.classList.add('ok');
-          status.textContent = `✉ Confirmation emailed to ${booking.email} — Tech Fusion has received your booking.`;
-        } else if (mail === 'backup') {
-          status.classList.add('ok');
-          status.textContent = `✓ Tech Fusion has received your booking. Our confirmation email may be delayed, so please keep this invoice — we'll contact you on ${booking.phone}.`;
-        } else {
-          status.classList.add('warn');
-          status.textContent = `We couldn't send the confirmation email right now. Please tap "Send to Tech Fusion on WhatsApp" so we receive your booking.`;
-        }
-      } else {
-        // Opened later, e.g. from the link in the confirmation email
-        document.getElementById('success-title').textContent = 'Your booking invoice';
-        document.querySelector('.tick').textContent = '✉';
-        document.getElementById('success-msg').textContent = `Booking ID ${booking.id} · Download or print it any time.`;
-      }
+      document.getElementById('success-title').textContent = `Your ${s.title.toLowerCase()}`;
+      document.querySelector('.tick').textContent = s.paidInFull ? '✓' : '✉';
+      document.getElementById('success-msg').textContent = `Booking ID ${booking.id} · Download or print it any time.`;
       document.getElementById('success').hidden = false;
       document.getElementById('bar').hidden = false;
 
       document.getElementById('download').addEventListener('click', () => T.download(booking));
       document.getElementById('print').addEventListener('click', () => window.print());
       document.getElementById('whatsapp').href =
-        `https://wa.me/${T.BUSINESS.whatsapp}?text=${encodeURIComponent(T.whatsappText(booking))}`;
+        `https://wa.me/${T.BUSINESS.whatsapp}?text=${encodeURIComponent(T.whatsappText(booking, link))}`;
+      if (isAdmin && window.TF) {
+        const n = TF.waNumber(booking.phone);
+        const btn = document.getElementById('wa-student');
+        if (n) {
+          btn.href = `https://wa.me/${n}?text=${encodeURIComponent(T.studentWhatsappText(booking, link))}`;
+          btn.hidden = false;
+          document.getElementById('whatsapp').hidden = true;
+        }
+      }
     })();
   </script>
   <script>if (pageFireworksWanted()) startPageFireworks();</script>

@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=21">
-  <link rel="stylesheet" href="portal.css?v=1">
+  <link rel="stylesheet" href="styles.css?v=22">
+  <link rel="stylesheet" href="portal.css?v=6">
 </head>
 <body class="portal">
   <header class="portal-nav">
@@ -37,8 +37,8 @@
   <div class="modal" id="new-modal" hidden>
     <div class="modal-box portal-card" role="dialog" aria-modal="true" aria-labelledby="new-title">
       <button type="button" class="modal-close" data-close aria-label="Close">×</button>
-      <h2 id="new-title">Request a project</h2>
-      <p class="portal-sub">Tell us your idea. We'll review it and send you a quote, usually within 24 hours.</p>
+      <h2 id="new-title">Register your project</h2>
+      <p class="portal-sub">Tell us your idea. You'll get your booking ID and confirmation right away (email + WhatsApp). Our team then approves it and sends your quotation, usually within 24 hours.</p>
       <div class="msg msg-error" id="new-msg" role="alert" hidden></div>
       <form class="pform" id="new-form" novalidate>
         <label>Project title *
@@ -83,6 +83,20 @@
         <label>Submission deadline
           <input type="date" name="deadline">
         </label>
+        <h3 style="margin:8px 0 4px">Photos &amp; video links <span class="hint" style="display:inline;font-weight:400">(optional)</span></h3>
+        <p class="hint" style="margin:0 0 12px">A reference video, circuit or sketch photos help us understand your idea. You can also add them later in My Projects.</p>
+        <div class="row">
+          <label>Video link (YouTube, Google Drive…)
+            <input type="url" name="video_url" maxlength="500" placeholder="https://youtu.be/…">
+          </label>
+          <label>Video title
+            <input type="text" name="video_caption" maxlength="120" placeholder="e.g. Reference project">
+          </label>
+        </div>
+        <label>Photos (up to 10, JPG / PNG)
+          <input type="file" name="photos" accept="image/*" multiple>
+          <span class="hint" data-photo-count>No photos chosen</span>
+        </label>
         <h3 style="margin:8px 0 12px">Your details</h3>
         <div class="row">
           <label>Full name *
@@ -93,23 +107,41 @@
           </label>
         </div>
         <div class="row">
-          <label>College *
+          <label>College / Company *
             <input type="text" name="college" autocomplete="organization" required maxlength="120">
           </label>
           <label>Branch &amp; year
             <input type="text" name="branch" maxlength="80" placeholder="e.g. B.Tech E&amp;TC, final year">
           </label>
         </div>
-        <button type="submit" class="btn btn-yellow btn-block">Send request</button>
+        <button type="submit" class="btn btn-yellow btn-block">Register &amp; get booking confirmation</button>
       </form>
+    </div>
+  </div>
+
+  <!-- Registered -->
+  <div class="modal" id="done-modal" hidden>
+    <div class="modal-box portal-card done-box" role="dialog" aria-modal="true" aria-labelledby="done-h">
+      <button type="button" class="modal-close" data-close-done aria-label="Close">×</button>
+      <div class="done-tick" aria-hidden="true">✓</div>
+      <h2 id="done-h">Project registered!</h2>
+      <p class="portal-sub"><strong id="done-title"></strong><br>Booking ID <strong id="done-ref"></strong> · Waiting for approval</p>
+      <p class="msg" id="done-mail" role="status"></p>
+      <p class="hint" id="done-media" hidden></p>
+      <p class="done-help">Also send your booking confirmation to Tech Fusion on WhatsApp — it takes one tap:</p>
+      <div class="req-actions done-actions">
+        <a class="btn btn-yellow" id="done-wa" target="_blank" rel="noopener">Send on WhatsApp</a>
+        <a class="btn btn-ghost" id="done-doc">View booking confirmation</a>
+      </div>
     </div>
   </div>
 
   <footer class="portal-footer">Questions? WhatsApp <a href="https://wa.me/919689633915" target="_blank" rel="noopener">+91 96896 33915</a> · Open 9 am – 9 pm, all 7 days</footer>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
-  <script src="supabase-config.js?v=1"></script>
-  <script src="portal.js?v=2"></script>
-  <script src="dashboard.js?v=2"></script>
+  <script src="supabase-config.js?v=2"></script>
+  <script src="portal.js?v=6"></script>
+  <script src="invoice.js?v=11"></script>
+  <script src="dashboard.js?v=6"></script>
 </body>
 </html>

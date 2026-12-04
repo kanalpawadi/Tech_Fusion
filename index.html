@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=21">
+  <link rel="stylesheet" href="styles.css?v=22">
 </head>
 <body>
 
@@ -549,66 +549,25 @@
     <div class="container">
       <div class="section-head">
         <p class="eyebrow">Register your project</p>
-        <h2>Tell us your idea. <span class="hl">Get a confirmation invoice.</span></h2>
-        <p>Students and industry clients — fill in your project details. You'll instantly get a booking invoice (HTML) with your booking ID, a confirmation email, and our team will confirm the quote within 24 hours.</p>
-        <p class="reg-account">Want to see your quote, final price and progress online? <a href="login.html?mode=signup" data-account-link>Create a free student account</a> and request your project from <strong>My Projects</strong>.</p>
+        <h2>Tell us your idea. <span class="hl">Track it till delivery.</span></h2>
+        <p>Log in or create a free account first — it takes a few seconds with Google. Then register your project and you'll instantly get a booking ID and invoice, see your quote and final price online, and follow every step until delivery.</p>
       </div>
 
-      <form class="register" id="register-form" novalidate>
-        <fieldset class="reg-who">
-          <legend>I am a</legend>
-          <label class="pill"><input type="radio" name="clientType" value="Student" checked> Student</label>
-          <label class="pill"><input type="radio" name="clientType" value="Industry"> Industry<span class="hide-sm"> / Company</span></label>
-          <label class="pill"><input type="radio" name="clientType" value="Other"> Other</label>
-        </fieldset>
-
-        <div class="reg-grid">
-          <div class="reg-block">
-            <h3><span>1</span> Your details</h3>
-            <label>Full name *
-              <input type="text" name="fullName" autocomplete="name" required maxlength="80">
-            </label>
-            <label><span data-student>College name *</span><span data-industry hidden>Company name *</span>
-              <input type="text" name="organisation" autocomplete="organization" required maxlength="120">
-            </label>
-            <label><span data-student>Branch &amp; year</span><span data-industry hidden>Designation</span>
-              <input type="text" name="department" maxlength="80" placeholder="e.g. B.Tech AI&amp;DS, final year">
-            </label>
-            <div class="reg-row">
-              <label>Email *
-                <input type="email" name="email" autocomplete="email" required maxlength="120">
-              </label>
-              <label>Phone / WhatsApp *
-                <input type="tel" name="phone" autocomplete="tel" required inputmode="tel" placeholder="10-digit mobile">
-              </label>
-            </div>
-            <label>City
-              <input type="text" name="city" maxlength="60" placeholder="Ichalkaranji">
-            </label>
-          </div>
-
-          <div class="reg-block">
-            <h3><span>2</span> Project details</h3>
-            <label>Project title *
-              <input type="text" name="projectName" required maxlength="120" placeholder="e.g. Smart Irrigation using IoT">
-            </label>
-            <fieldset class="reg-type">
-              <legend>Project type *</legend>
-              <label class="pill"><input type="radio" name="projectType" value="Mini project" required> Mini project</label>
-              <label class="pill"><input type="radio" name="projectType" value="Mega project"> Mega project</label>
-            </fieldset>
-            <label class="reg-full">Project description *
-              <textarea name="description" rows="6" required minlength="20" maxlength="2000" placeholder="What should the project do? Main features, hardware/software needed, any reference…"></textarea>
-              <span class="char-count" aria-live="polite">0 / 2000</span>
-            </label>
-          </div>
+      <div class="register reg-gate" id="reg-gate">
+        <ol class="reg-gate-steps">
+          <li><span>1</span><div><strong>Log in or sign up</strong><p>Email &amp; password, or Google in one tap.</p></div></li>
+          <li><span>2</span><div><strong>Register your project</strong><p>Title, mini or mega, what it should do, your deadline.</p></div></li>
+          <li><span>3</span><div><strong>Get your booking invoice</strong><p>Booking ID right away, quote from our team within 24 hours.</p></div></li>
+        </ol>
+        <div class="reg-gate-actions" data-guest>
+          <a href="login.html?next=register" class="btn btn-yellow">Log in to register</a>
+          <a href="login.html?mode=signup&amp;next=register" class="btn btn-outline">Create free account</a>
         </div>
-
-        <label class="check reg-agree"><input type="checkbox" name="agree" required> I confirm these details are correct and Tech Fusion may contact me about this project.</label>
-
-        <p class="form-error" role="alert" hidden></p>
-        <button type="submit" class="btn btn-yellow reg-submit">Submit &amp; get invoice</button>
-      </form>
+        <div class="reg-gate-actions" data-member hidden>
+          <a href="dashboard.html?new=1" class="btn btn-yellow">Register your project</a>
+          <a href="dashboard.html" class="btn btn-outline">My Projects</a>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -710,7 +669,6 @@
   <script src="https://cdn.jsdelivr.net/npm/motion@11.11.13/dist/motion.js"></script>
   <script src="motion-effects.js?v=2"></script>
   <script src="fireworks.js?v=4"></script>
-  <script src="invoice.js?v=9"></script>
-  <script src="script.js?v=22"></script>
+  <script src="script.js?v=23"></script>
 </body>
 </html>
