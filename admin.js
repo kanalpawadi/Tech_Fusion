@@ -142,7 +142,6 @@
   function visible() {
     const q = filter.q.toLowerCase();
     return all.filter((r) => {
-      if (filter.status === 'unread' && !unread[r.id]) return false;
       if (filter.status === 'open' && !OPEN.includes(r.status)) return false;
       if (filter.status === 'completed' && r.status !== 'completed') return false;
       if (filter.status === 'closed' && !['rejected', 'cancelled'].includes(r.status)) return false;

@@ -92,11 +92,9 @@ body.portal {
 
 .badge { display: inline-block; padding: 4px 12px; border-radius: 999px; font: 600 .78rem var(--font-head); letter-spacing: .03em; white-space: nowrap; background: #2a2f3d; color: #e5e5e5; }
 .badge-submitted { background: #2a2f3d; }
-.badge-under_review { background: rgba(0, 229, 255, .15); color: var(--cyan); }
 .badge-quoted { background: rgba(139, 92, 246, .2); color: #c4b5fd; }
 .badge-finalized { background: var(--yellow); color: var(--black); }
 .badge-in_progress { background: rgba(249, 115, 22, .2); color: #fdba74; }
-.badge-delivered { background: rgba(16, 185, 129, .2); color: #6ee7b7; }
 .badge-cancelled { background: rgba(239, 68, 68, .15); color: #fca5a5; }
 
 /* Progress steps */
@@ -137,7 +135,6 @@ body.portal {
 .toolbar input, .toolbar select { padding: 10px 12px; background: var(--black); color: var(--white); border: 2px solid #333; border-radius: 10px; font: inherit; }
 .toolbar input { flex: 1; min-width: 200px; }
 
-.admin-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 20px; align-items: start; }
 .req-list { display: grid; gap: 10px; }
 .req-row { display: block; width: 100%; text-align: left; background: var(--black-card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; color: inherit; font: inherit; cursor: pointer; }
 .req-row:hover { border-color: #4b5563; }
@@ -152,7 +149,7 @@ body.portal {
 .btn-xs { padding: 7px 14px; font-size: .82rem; }
 
 @media (max-width: 900px) {
-  .dash-grid, .admin-grid { grid-template-columns: 1fr; }
+  .dash-grid { grid-template-columns: 1fr; }
   .detail { position: static; }
 }
 @media (max-width: 560px) {
@@ -208,8 +205,6 @@ body.portal {
 .done-actions { justify-content: center; }
 
 /* Admin: payments, history, actions */
-.admin-sec { margin-top: 18px; }
-.admin-sec h3 { font-size: .95rem; margin-bottom: 10px; color: var(--yellow); }
 .pay-form { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; background: var(--black); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-top: 10px; }
 .pay-form .full { grid-column: 1 / -1; }
 .money-line { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: .9rem; margin-bottom: 6px; }
@@ -235,14 +230,6 @@ body.portal {
 .next-step .next-msg { display: block; margin-top: 12px; }
 .next-step .next-msg .hint { display: inline; font-weight: 400; }
 .next-step .check { margin-top: 2px; }
-details.admin-sec { margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, .02); }
-details.admin-sec > summary { cursor: pointer; list-style: none; padding: 12px 16px; font-weight: 600; font-size: .95rem; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-details.admin-sec > summary::-webkit-details-marker { display: none; }
-details.admin-sec > summary::after { content: '+'; color: var(--yellow); font-size: 1.2rem; line-height: 1; }
-details.admin-sec[open] > summary::after { content: '−'; }
-details.admin-sec > summary:hover { color: var(--yellow); }
-.admin-sec-body { padding: 0 16px 16px; }
-.admin-sec-body .pay-form { margin-top: 12px; }
 .detail .kv small { color: var(--gray); }
 .next-step .next-msg textarea { min-height: 64px; }
 
@@ -318,7 +305,6 @@ details.admin-sec > summary:hover { color: var(--yellow); }
 .chip:hover { border-color: var(--yellow); }
 .chip[aria-pressed="true"] { background: var(--yellow); border-color: var(--yellow); color: var(--black); }
 .chip[aria-pressed="true"] b { color: var(--black); }
-.chip-alert { border-color: rgba(239, 68, 68, .6); }
 .row-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .amt-due { color: #fdba74; }
 .amt-ok { color: #6ee7b7; }

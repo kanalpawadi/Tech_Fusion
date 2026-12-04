@@ -1089,6 +1089,7 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.15; }
 .footer { background: var(--black); color: var(--gray); border-top: 4px solid var(--yellow); padding: 40px 0; }
 .footer-inner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; font-size: .9rem; }
 .copy { width: 100%; text-align: center; padding-top: 16px; border-top: 1px solid var(--line); font-size: .82rem; }
+.copy a { display: inline-block; padding: 12px 4px; }
 
 /* WhatsApp floating */
 .wa-float {
@@ -1321,9 +1322,6 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.15; }
   .hero-badges { display: grid; grid-template-columns: 1fr; gap: 8px; }
   .hero-badges li { display: flex; align-items: baseline; gap: 10px; padding: 8px 14px; }
   .hero-badges strong { display: inline; font-size: 1rem; white-space: nowrap; }
-
-  /* "I am a" choice: three equal buttons on one row */
-  .hide-sm { display: none; }
 
   .contact-list a { display: inline-block; padding: 4px 0; }
   .gallery { grid-template-columns: repeat(2, 1fr); grid-auto-rows: 170px; }
