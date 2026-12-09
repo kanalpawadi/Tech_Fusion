@@ -78,7 +78,10 @@ syncQuick();
   document.querySelectorAll('[data-member]').forEach((el) => { el.hidden = !loggedIn; });
   if (!loggedIn) return;
   const nav = document.getElementById('nav-account');
-  if (nav) { nav.textContent = 'My Projects'; nav.href = 'dashboard.html'; }
+  let role = '';
+  try { role = localStorage.getItem('tf-role') || ''; } catch (err) { /* storage blocked */ }
+  const staff = role === 'admin' || role === 'superadmin';
+  if (nav) { nav.textContent = staff ? 'Admin panel' : 'My Projects'; nav.href = staff ? 'admin.html' : 'dashboard.html'; }
 })();
 
 // Project filters

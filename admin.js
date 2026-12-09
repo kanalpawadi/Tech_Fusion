@@ -354,7 +354,7 @@
         </label>
         <div class="action-row">
           <button type="submit" class="btn btn-ghost btn-sm" data-action="save" form="edit-form">Save status</button>
-          ${isSuper ? `<button type="button" class="btn btn-ghost btn-sm btn-danger" data-delete="${esc(r.id)}">Delete project</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm btn-danger" data-delete="${esc(r.id)}">Delete project</button>
         </div>
       </div>`;
 
@@ -810,7 +810,7 @@
       del.disabled = true;
       const { data: gone, error } = await TF.sb.from('project_requests').delete().eq('id', r.id).select('id');
       if (error || !gone || !gone.length) {
-        TFUI.toast(`Could not delete: ${error ? error.message : 'only the superadmin can delete projects.'}`, { tone: 'error', ms: 8000 });
+        TFUI.toast(`Could not delete: ${error ? error.message : 'the database refused it. Run section 13 of supabase/schema.sql in Supabase.'}`, { tone: 'error', ms: 8000 });
         del.disabled = false;
         return;
       }

@@ -427,19 +427,21 @@
   }
 
   async function isAdmin() {
-    if (!sb) return false;
-    const { data, error } = await sb.rpc('is_admin');
-    return !error && data === true;
+    const role = await myRole();
+    return role === 'admin' || role === 'superadmin';
   }
 
   // 'superadmin', 'admin' or 'student' (decided by the database, see supabase/schema.sql).
   async function myRole() {
     if (!sb) return 'student';
     const { data, error } = await sb.rpc('my_role');
-    return !error && typeof data === 'string' ? data : 'student';
+    const role = !error && typeof data === 'string' ? data : 'student';
+    try { localStorage.setItem('tf-role', role); } catch (err) { /* storage blocked */ }
+    return role;
   }
 
   async function signOut() {
+    try { localStorage.removeItem('tf-role'); } catch (err) { /* storage blocked */ }
     if (sb) await sb.auth.signOut();
     go('login.html');
   }
@@ -500,7 +502,27 @@
   }
 
   // Header user menu: fills [data-user-email] and wires [data-signout] buttons.
+  // The website's own sections, so a logged-in student or admin can browse the whole site.
+  const SITE_LINKS = [['index.html', 'Home'], ['index.html#services', 'Services'], ['index.html#projects', 'Projects'],
+    ['index.html#training', 'Training'], ['index.html#gallery', 'Gallery'], ['index.html#contact', 'Contact']];
+  function siteMenu() {
+    const right = document.querySelector('.portal-nav .portal-nav-right');
+    if (!right || document.querySelector('.site-links')) return;
+    const links = SITE_LINKS.map(([href, label]) => `<a href="${href}">${label}</a>`).join('');
+    const nav = document.createElement('nav');
+    nav.className = 'site-links';
+    nav.setAttribute('aria-label', 'Website');
+    nav.innerHTML = links;
+    right.before(nav);
+    const menu = document.createElement('details');
+    menu.className = 'site-menu';
+    menu.innerHTML = `<summary>Website</summary><div class="site-menu-list">${links}</div>`;
+    right.prepend(menu);
+    document.addEventListener('click', (e) => { if (!menu.contains(e.target)) menu.open = false; });
+  }
+
   function wireHeader(user) {
+    if (user) siteMenu();
     document.querySelectorAll('[data-user-email]').forEach((el) => { el.textContent = user ? user.email : ''; });
     document.querySelectorAll('[data-signout]').forEach((b) => {
       b.hidden = !user;

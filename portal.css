@@ -529,3 +529,19 @@ mark { background: var(--yellow); color: var(--black); border-radius: 3px; paddi
   .member-row label:nth-child(2) { grid-column: 1; }
   .member-row .member-x { grid-column: 2; grid-row: 1; }
 }
+
+/* Website menu on logged-in pages (My Projects, Admin): wide screens show links, phones a "Website" dropdown */
+.site-links { display: flex; gap: 2px; margin-right: auto; margin-left: 18px; }
+.site-links a { color: #d4d4d4; text-decoration: none; font-size: .88rem; font-weight: 600; padding: 8px 10px; border-radius: 8px; }
+.site-links a:hover { color: var(--yellow); background: rgba(255, 255, 255, .05); }
+.site-menu { position: relative; display: none; }
+.site-menu summary { list-style: none; cursor: pointer; min-height: 40px; display: flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: .85rem; font-weight: 600; color: #e5e5e5; }
+.site-menu summary::-webkit-details-marker { display: none; }
+.site-menu summary::after { content: "▾"; font-size: .75rem; color: var(--gray); }
+.site-menu-list { position: absolute; left: 0; top: calc(100% + 8px); z-index: 30; min-width: 170px; display: grid; padding: 6px; background: #0b0b0b; border: 1px solid #2a2f3a; border-radius: 12px; box-shadow: 0 18px 40px rgba(0, 0, 0, .5); }
+.site-menu-list a { color: #e5e5e5; text-decoration: none; padding: 11px 12px; border-radius: 8px; font-size: .92rem; }
+.site-menu-list a:hover { background: rgba(255, 210, 31, .1); color: var(--yellow); }
+@media (max-width: 1100px) {
+  .site-links { display: none; }
+  .site-menu { display: block; }
+}

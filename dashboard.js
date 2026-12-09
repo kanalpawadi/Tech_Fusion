@@ -602,7 +602,7 @@
   };
   form.photos.addEventListener('change', showPhotoCount);
 
-  // Team members: rows of name + phone, up to 4.
+  // Team members: rows of name + phone, at least 1 (required), up to 4.
   const memberBox = form.querySelector('[data-members]');
   const addMemberBtn = form.querySelector('[data-add-member]');
   const MAX_MEMBERS = 4;
@@ -610,6 +610,8 @@
     const n = memberBox.children.length;
     addMemberBtn.hidden = n >= MAX_MEMBERS;
     addMemberBtn.textContent = n ? '+ Add another member' : '+ Add team member';
+    // The last row can't be removed: at least one team member is required.
+    memberBox.querySelectorAll('[data-remove-member]').forEach((x) => { x.hidden = n <= 1; });
   }
   function addMember(focus = true) {
     if (memberBox.children.length >= MAX_MEMBERS) return;
@@ -618,10 +620,10 @@
     row.className = 'member-row';
     row.innerHTML = `
       <label><span data-m-label>Member ${n} name</span>
-        <input type="text" data-m="name" maxlength="80" autocomplete="off">
+        <input type="text" data-m="name" maxlength="80" autocomplete="off" required>
       </label>
       <label>Phone / WhatsApp
-        <input type="tel" data-m="phone" inputmode="tel" maxlength="15" placeholder="10-digit mobile" autocomplete="off">
+        <input type="tel" data-m="phone" inputmode="tel" maxlength="15" placeholder="10-digit mobile" autocomplete="off" required>
       </label>
       <button type="button" class="member-x" data-remove-member aria-label="Remove member ${n}">✕</button>`;
     memberBox.appendChild(row);
@@ -629,9 +631,10 @@
     if (focus) row.querySelector('input').focus();
   }
   addMemberBtn.addEventListener('click', () => addMember());
+  addMember(false);
   memberBox.addEventListener('click', (e) => {
     const x = e.target.closest('[data-remove-member]');
-    if (!x) return;
+    if (!x || memberBox.children.length <= 1) return;
     x.closest('.member-row').remove();
     [...memberBox.children].forEach((row, i) => {
       row.querySelector('[data-m-label]').textContent = `Member ${i + 1} name`;
@@ -646,11 +649,11 @@
       const phone = row.querySelector('[data-m="phone"]');
       const nm = name.value.trim();
       const ph = phone.value.replace(/[^\d+]/g, '');
-      if (!nm && !ph) continue;
-      if (nm.length < 2) return { error: "Please enter the team member's name (or remove the row).", field: name };
+      if (nm.length < 2) return { error: memberBox.children.length > 1 ? "Please enter the team member's name (or remove the row)." : "Please enter at least one team member's name.", field: name };
       if (ph.replace(/\D/g, '').length < 10) return { error: `Please enter a 10-digit mobile number for ${nm}.`, field: phone };
       list.push({ name: nm, phone: ph });
     }
+    if (!list.length) { addMember(false); return { error: "Please add at least one team member's name and WhatsApp number.", field: memberBox.querySelector('input') }; }
     return { list };
   }
 
@@ -855,7 +858,7 @@
 
     form.reset();
     memberBox.innerHTML = '';
-    syncMemberBtn();
+    addMember(false);
     count.textContent = '0';
     showPhotoCount();
     closeNew();

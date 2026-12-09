@@ -4,8 +4,8 @@
 
 -- ─────────────────────────────────────────────────────────────
 -- 1. Team roles
---    superadmin (owner): everything — all admin work, add/remove/promote admins, delete requests.
---    admin:              manage project requests only (one admin: techfusionteamwork@gmail.com).
+--    superadmin (owner): everything — all admin work, add/remove/promote admins.
+--    admin:              manage project requests, including deleting them (one admin: techfusionteamwork@gmail.com).
 --    Everyone else is a student.
 --    Manage the team from admin.html → Team. Rules that always hold:
 --      • nobody can remove or demote themselves
@@ -266,10 +266,11 @@ create policy "requests: students cancel early" on public.project_requests
   for update using (student_id = auth.uid() and status = 'submitted')
   with check (student_id = auth.uid() and status = 'cancelled');
 
--- Only a superadmin may delete a request (everyone else cancels or rejects instead).
+-- The admin and the superadmin may delete a request (students cancel instead).
 drop policy if exists "requests: superadmin deletes" on public.project_requests;
-create policy "requests: superadmin deletes" on public.project_requests
-  for delete using (public.is_superadmin());
+drop policy if exists "requests: admins delete" on public.project_requests;
+create policy "requests: admins delete" on public.project_requests
+  for delete using (public.is_admin());
 
 -- Guard: a student's insert/update can never set prices, status (other than cancel) or admin fields.
 create or replace function public.guard_project_request()
@@ -850,3 +851,10 @@ alter table public.project_requests drop constraint if exists project_requests_t
 alter table public.project_requests add constraint project_requests_team_members_check check (
   jsonb_typeof(team_members) = 'array' and jsonb_array_length(team_members) <= 4 and char_length(team_members::text) <= 1000
 );
+
+-- ─────────────────────────────────────────────────────────────
+-- 13. The admin can delete projects too (was superadmin only)
+drop policy if exists "requests: superadmin deletes" on public.project_requests;
+drop policy if exists "requests: admins delete" on public.project_requests;
+create policy "requests: admins delete" on public.project_requests
+  for delete using (public.is_admin());
