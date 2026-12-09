@@ -115,7 +115,7 @@
     const q = filter.q.toLowerCase();
     return all.filter((r) => {
       if (q) {
-        return [r.ref, r.student_name, r.email, r.phone, r.college, r.branch, r.project_title, r.domain]
+        return [r.ref, r.student_name, r.email, r.phone, r.college, r.branch, r.project_title, r.domain, ...TF.teamOf(r).flatMap((m) => [m.name, m.phone])]
           .some((v) => String(v || '').toLowerCase().includes(q));
       }
       if (filter.status === 'open' && !OPEN.includes(r.status)) return false;
@@ -299,6 +299,7 @@
       <dl class="kv">
         <dt>Student</dt><dd>${esc(r.student_name)}<br><small>${esc(r.phone)} · ${esc(r.email)}</small></dd>
         <dt>College</dt><dd>${esc(r.college)}${r.branch ? ` · ${esc(r.branch)}` : ''}</dd>
+        ${TF.teamOf(r).length ? `<dt>Team</dt><dd><ul class="member-list">${TF.teamOf(r).map((m) => `<li>${esc(m.name)}${m.phone ? ` · <a href="tel:${esc(m.phone)}">${esc(m.phone)}</a>${TF.waNumber(m.phone) ? ` · <a href="https://wa.me/${TF.waNumber(m.phone)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}` : ''}</li>`).join('')}</ul></dd>` : ''}
         <dt>Project</dt><dd>${esc(r.project_type)}${r.domain ? ` · ${esc(r.domain)}` : ''}${r.budget ? ` · budget ${esc(r.budget)}` : ''}</dd>
         <dt>Deadline</dt><dd>${r.deadline ? fmtDate(r.deadline) : 'Not given'}${dueTag(r)}</dd>
         <dt>Registered</dt><dd>${fmtDate(r.created_at)}</dd>
@@ -478,10 +479,10 @@
       const t = TF.totals(r, paymentsOf(r.id));
       const rv = reviewOf(r.id);
       return [r.ref, r.created_at.slice(0, 10), r.student_name, r.email, r.phone, r.college, r.branch, r.project_title, r.project_type,
-        r.domain, TF.STATUS_LABEL[r.status], r.deadline, r.expected_delivery, t.price, t.paid, t.balance, rv ? rv.rating : '', rv ? rv.feedback : ''];
+        r.domain, TF.teamOf(r).map((m) => `${m.name} (${m.phone})`).join('; '), TF.STATUS_LABEL[r.status], r.deadline, r.expected_delivery, t.price, t.paid, t.balance, rv ? rv.rating : '', rv ? rv.feedback : ''];
     });
     downloadCsv(`TechFusion-Requests-${today()}.csv`, ['Booking ID', 'Registered', 'Student', 'Email', 'Phone', 'College', 'Branch', 'Project', 'Type',
-      'Domain', 'Status', 'Student deadline', 'Delivery date', 'Price (Rs)', 'Paid (Rs)', 'Balance (Rs)', 'Rating', 'Feedback'], rows);
+      'Domain', 'Team members', 'Status', 'Student deadline', 'Delivery date', 'Price (Rs)', 'Paid (Rs)', 'Balance (Rs)', 'Rating', 'Feedback'], rows);
   }
 
   function exportPayments() {
@@ -558,7 +559,7 @@
           <div>
             <div class="req-ref">${esc(r.ref)} · ${esc(r.project_type)}</div>
             <h1>${esc(r.project_title)}</h1>
-            <p class="proj-who">${esc(r.student_name)} · ${esc(r.college)}${r.branch ? ` · ${esc(r.branch)}` : ''}</p>
+            <p class="proj-who">${esc(r.student_name)}${TF.teamOf(r).length ? ` + ${TF.teamOf(r).length} team member${TF.teamOf(r).length > 1 ? 's' : ''}` : ''} · ${esc(r.college)}${r.branch ? ` · ${esc(r.branch)}` : ''}</p>
           </div>
           <span class="badge badge-${esc(r.status)}">${esc(TF.STATUS_LABEL[r.status])}</span>
         </div>

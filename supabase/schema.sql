@@ -841,3 +841,12 @@ update public.project_files set uploaded_by = 'Superadmin'
   where uploaded_by in (select email from public.admins where role = 'superadmin');
 update public.admins set added_by = 'Superadmin'
   where added_by in (select email from public.admins where role = 'superadmin');
+
+-- ─────────────────────────────────────────────────────────────
+-- 12. Team members, added by the student when registering: up to 4, each {"name": "...", "phone": "..."}.
+-- ─────────────────────────────────────────────────────────────
+alter table public.project_requests add column if not exists team_members jsonb not null default '[]'::jsonb;
+alter table public.project_requests drop constraint if exists project_requests_team_members_check;
+alter table public.project_requests add constraint project_requests_team_members_check check (
+  jsonb_typeof(team_members) = 'array' and jsonb_array_length(team_members) <= 4 and char_length(team_members::text) <= 1000
+);

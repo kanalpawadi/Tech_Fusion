@@ -72,6 +72,7 @@
       finalPrice: num(r.final_price),
       components: r.components || '',
       expectedDelivery: r.expected_delivery || '',
+      team: (Array.isArray(r.team_members) ? r.team_members : []).filter((m) => m && m.name).map((m) => String(m.name)),
       payments: [...(payments || [])].sort((a, b) => String(a.paid_on + a.created_at).localeCompare(String(b.paid_on + b.created_at))).map((p) => ({ amount: Number(p.amount), paidOn: p.paid_on, method: p.method, reference: p.reference || '' })),
     };
   }
@@ -235,7 +236,7 @@
 
         <div class="tfi-meta">
           <div><span>Booking ID</span><strong>${esc(b.id)}</strong></div>
-          <div><span>Student</span><strong>${esc(b.fullName)}</strong><small>${esc(b.organisation)} · ${esc(b.phone)}</small></div>
+          <div><span>Student</span><strong>${esc(b.fullName)}</strong><small>${esc(b.organisation)} · ${esc(b.phone)}</small>${Array.isArray(b.team) && b.team.length ? `<small>Team: ${b.team.map((n) => esc(n)).join(', ')}</small>` : ''}</div>
           <div><span>${b.expectedDelivery ? 'Delivery by' : 'Registered'}</span><strong>${esc(fmtDate(b.expectedDelivery || b.createdAt))}</strong></div>
         </div>
 

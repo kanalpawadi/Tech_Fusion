@@ -324,6 +324,7 @@
           ${r.domain ? `<span>${esc(r.domain)}</span>` : ''}
           <span>Registered ${fmtDate(r.created_at)}</span>
           ${r.deadline ? `<span>Deadline ${fmtDate(r.deadline)}</span>` : ''}
+          ${TF.teamOf(r).length ? `<span>👥 Team: ${TF.teamOf(r).map((m) => esc(m.name)).join(', ')}</span>` : ''}
         </div>
         ${moneyHtml(r)}
         ${filesHtml(r)}
@@ -601,6 +602,58 @@
   };
   form.photos.addEventListener('change', showPhotoCount);
 
+  // Team members: rows of name + phone, up to 4.
+  const memberBox = form.querySelector('[data-members]');
+  const addMemberBtn = form.querySelector('[data-add-member]');
+  const MAX_MEMBERS = 4;
+  function syncMemberBtn() {
+    const n = memberBox.children.length;
+    addMemberBtn.hidden = n >= MAX_MEMBERS;
+    addMemberBtn.textContent = n ? '+ Add another member' : '+ Add team member';
+  }
+  function addMember(focus = true) {
+    if (memberBox.children.length >= MAX_MEMBERS) return;
+    const n = memberBox.children.length + 1;
+    const row = document.createElement('div');
+    row.className = 'member-row';
+    row.innerHTML = `
+      <label><span data-m-label>Member ${n} name</span>
+        <input type="text" data-m="name" maxlength="80" autocomplete="off">
+      </label>
+      <label>Phone / WhatsApp
+        <input type="tel" data-m="phone" inputmode="tel" maxlength="15" placeholder="10-digit mobile" autocomplete="off">
+      </label>
+      <button type="button" class="member-x" data-remove-member aria-label="Remove member ${n}">✕</button>`;
+    memberBox.appendChild(row);
+    syncMemberBtn();
+    if (focus) row.querySelector('input').focus();
+  }
+  addMemberBtn.addEventListener('click', () => addMember());
+  memberBox.addEventListener('click', (e) => {
+    const x = e.target.closest('[data-remove-member]');
+    if (!x) return;
+    x.closest('.member-row').remove();
+    [...memberBox.children].forEach((row, i) => {
+      row.querySelector('[data-m-label]').textContent = `Member ${i + 1} name`;
+      row.querySelector('[data-remove-member]').setAttribute('aria-label', `Remove member ${i + 1}`);
+    });
+    syncMemberBtn();
+  });
+  function readMembers() {
+    const list = [];
+    for (const row of memberBox.children) {
+      const name = row.querySelector('[data-m="name"]');
+      const phone = row.querySelector('[data-m="phone"]');
+      const nm = name.value.trim();
+      const ph = phone.value.replace(/[^\d+]/g, '');
+      if (!nm && !ph) continue;
+      if (nm.length < 2) return { error: "Please enter the team member's name (or remove the row).", field: name };
+      if (ph.replace(/\D/g, '').length < 10) return { error: `Please enter a 10-digit mobile number for ${nm}.`, field: phone };
+      list.push({ name: nm, phone: ph });
+    }
+    return { list };
+  }
+
   function openNew() {
     newMsg.hidden = true;
     ['student_name', 'phone', 'college', 'branch'].forEach((k) => {
@@ -717,6 +770,8 @@
     const photos = [...form.photos.files];
     if (photos.length > 10) return fail(form.photos, 'Please choose up to 10 photos.');
     if (photos.some((f) => !/^image\//.test(f.type))) return fail(form.photos, 'Photos must be JPG, PNG or WebP images.');
+    const team = readMembers();
+    if (team.error) return fail(team.field, team.error);
 
     const row = {
       student_name: v('student_name'),
@@ -731,10 +786,18 @@
       deadline: v('deadline') || null,
       budget: v('budget') || null,
     };
+    if (team.list.length) row.team_members = team.list;
 
     const btn = form.querySelector('[type="submit"]');
     btn.disabled = true; btn.textContent = 'Registering…';
-    const { data, error } = await TF.sb.from('project_requests').insert(row).select().single();
+    let { data, error } = await TF.sb.from('project_requests').insert(row).select().single();
+    if (error && row.team_members && /team_members/.test(error.message || '')) {
+      // The database has no team column yet: keep the team in the description instead.
+      const teamText = `\n\nTeam: ${team.list.map((m) => `${m.name} (${m.phone})`).join(', ')}`;
+      delete row.team_members;
+      row.description = (row.description + teamText).slice(0, 2000);
+      ({ data, error } = await TF.sb.from('project_requests').insert(row).select().single());
+    }
     if (error) { btn.disabled = false; btn.textContent = submitLabel; return fail(null, `Could not register your project: ${error.message}`); }
 
     // Remember the student's details for next time (best effort).
@@ -776,6 +839,7 @@
         Phone: row.phone,
         College: row.college,
         Branch: row.branch || '-',
+        'Team members': team.list.length ? team.list.map((m) => `${m.name} (${m.phone})`).join(', ') : '-',
         Project: row.project_title,
         Type: row.project_type,
         Domain: row.domain || '-',
@@ -790,6 +854,8 @@
     btn.disabled = false; btn.textContent = submitLabel;
 
     form.reset();
+    memberBox.innerHTML = '';
+    syncMemberBtn();
     count.textContent = '0';
     showPhotoCount();
     closeNew();

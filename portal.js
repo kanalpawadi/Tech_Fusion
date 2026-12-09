@@ -508,7 +508,14 @@
     });
   }
 
+  // Team members saved with a project: [{ name, phone }], cleaned for display.
+  function teamOf(r) {
+    const list = r && Array.isArray(r.team_members) ? r.team_members : [];
+    return list.filter((m) => m && m.name).map((m) => ({ name: String(m.name).slice(0, 80), phone: String(m.phone || '').slice(0, 20) }));
+  }
+
   window.TF = {
+    teamOf,
     totals, compressImage, validVideoUrl, loadMedia, addPhoto, addVideo, removeMedia, mediaHtml, wireMedia,
     loadChat, sendChat, markChatRead, unreadCounts, watchChat, chatHtml, updateChatLog, wireChat,
     loadFiles, uploadFile, downloadFile, removeFile, filesListHtml, fileSize, FILE_MAX,
