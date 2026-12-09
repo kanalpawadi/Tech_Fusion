@@ -38,51 +38,23 @@
 
   const OPEN = ['submitted', 'approved', 'quoted', 'finalized', 'in_progress'];
 
-  // ── 🔔 New messages: a button in the header that opens a short list ──
-  const navRight = document.querySelector('.portal-nav-right');
-  const bellWrap = document.createElement('div');
-  bellWrap.className = 'bell-wrap';
-  bellWrap.innerHTML = `
-    <button type="button" class="bell" id="bell" aria-haspopup="true" aria-expanded="false" aria-label="New messages">🔔<span class="bell-n" hidden></span></button>
-    <div class="bell-menu" id="bell-menu" role="menu" hidden></div>`;
-  if (navRight) navRight.prepend(bellWrap);
-  const bell = bellWrap.querySelector('#bell');
-  const bellMenu = bellWrap.querySelector('#bell-menu');
-
+  // ── 🔔 Notifications: new messages and due dates; each item opens that project at the right place ──
+  const bell = TFUI.bell(document.querySelector('.portal-nav-right'));
   function updateBell() {
-    const list = all.filter((r) => unread[r.id]);
-    const n = list.reduce((s, r) => s + unread[r.id], 0);
-    const badge = bell.querySelector('.bell-n');
-    badge.hidden = !n;
-    badge.textContent = n > 99 ? '99+' : String(n);
-    bell.setAttribute('aria-label', n ? `${n} new message${n > 1 ? 's' : ''}` : 'No new messages');
-    bellMenu.innerHTML = `<div class="bell-h">New messages</div>${list.length ? list.map((r) => `
-      <button type="button" class="bell-item" role="menuitem" data-bell="${TF.esc(r.id)}">
-        <strong>${TF.esc(r.project_title)}</strong>
-        <span>${TF.esc(r.student_name)} · ${unread[r.id]} new</span>
-      </button>`).join('') : '<p class="bell-empty">You are all caught up ✓</p>'}`;
+    const msgs = all.filter((r) => unread[r.id]);
+    const due = dueList();
+    bell.set([
+      { title: 'New messages', items: msgs.map((r) => ({
+        icon: '💬', title: r.project_title, sub: `${r.student_name} · ${unread[r.id]} new`, onClick: () => openProject(r.id, 'chat'),
+      })) },
+      { title: 'Due soon', items: due.map(({ r, days, kind }) => ({
+        icon: days < 0 ? '🔴' : '⏰', tone: days < 0 ? 'error' : 'warn', title: r.project_title,
+        sub: `${kind} ${days < 0 ? `${-days} day${days === -1 ? '' : 's'} overdue` : days === 0 ? 'today' : `in ${days} day${days === 1 ? '' : 's'}`} · ${r.student_name}`,
+        onClick: () => openProject(r.id, 'step'),
+      })) },
+    ], msgs.reduce((n, r) => n + unread[r.id], 0) + due.length);
   }
-  const closeBell = () => { bellMenu.hidden = true; bell.setAttribute('aria-expanded', 'false'); };
-  bell.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const open = bellMenu.hidden;
-    bellMenu.hidden = !open;
-    bell.setAttribute('aria-expanded', String(open));
-  });
-  document.addEventListener('click', (e) => { if (!bellWrap.contains(e.target)) closeBell(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeBell(); });
-  bellMenu.addEventListener('click', (e) => {
-    const item = e.target.closest('[data-bell]');
-    if (!item) return;
-    closeBell();
-    selectedId = item.dataset.bell;
-    tab = 'chat';
-    view = 'requests';
-    history.replaceState(null, '', `?id=${selectedId}`);
-    render();
-    const row = app.querySelector(`.req-row[data-pick="${CSS.escape(selectedId)}"]`);
-    if (row) window.scrollTo({ top: window.scrollY + row.getBoundingClientRect().top - 80, behavior: 'smooth' });
-  });
+
   const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10); // India date
 
   async function load() {
@@ -142,12 +114,14 @@
   function visible() {
     const q = filter.q.toLowerCase();
     return all.filter((r) => {
+      if (q) {
+        return [r.ref, r.student_name, r.email, r.phone, r.college, r.branch, r.project_title, r.domain]
+          .some((v) => String(v || '').toLowerCase().includes(q));
+      }
       if (filter.status === 'open' && !OPEN.includes(r.status)) return false;
       if (filter.status === 'completed' && r.status !== 'completed') return false;
       if (filter.status === 'closed' && !['rejected', 'cancelled'].includes(r.status)) return false;
-      if (!q) return true;
-      return [r.ref, r.student_name, r.email, r.phone, r.college, r.branch, r.project_title, r.domain]
-        .some((v) => String(v || '').toLowerCase().includes(q));
+      return true;
     });
   }
 
@@ -163,14 +137,22 @@
       <button type="button" class="chip" data-stat="${k}" aria-pressed="${filter.status === k}">${label} <b>${n}</b></button>`).join('');
   }
 
+  // Escapes text and marks what the search matched.
+  function hl(text) {
+    const t = esc(text);
+    const q = filter.q.trim();
+    if (!q) return t;
+    const qe = esc(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return t.replace(new RegExp(qe, 'gi'), (m) => `<mark>${m}</mark>`);
+  }
+
   function rowHtml(r) {
     const t = TF.totals(r, paymentsOf(r.id));
-    const open = r.id === selectedId;
     return `
-      <button type="button" class="req-row" data-pick="${esc(r.id)}" aria-current="${open}" aria-expanded="${open}">
-        <div class="t"><h3>${esc(r.project_title)}${unread[r.id] ? ` <span class="unread-dot" title="New messages">💬 ${unread[r.id]}</span>` : ''}</h3><span class="badge badge-${esc(r.status)}">${esc(TF.STATUS_LABEL[r.status])}</span></div>
-        <p>${esc(r.student_name)} · ${esc(r.college)} · ${esc(r.project_type)}${dueTag(r)}</p>
-        <p class="row-foot"><span>${esc(r.ref)}${t.price !== null ? ` · ${money(t.price)}${t.balance ? ` · <strong class="amt-due">due ${money(t.balance)}</strong>` : ' · <strong class="amt-ok">paid</strong>'}` : ''}</span><span class="req-open">${open ? 'Close ▴' : 'Open ▾'}</span></p>
+      <button type="button" class="req-row" data-pick="${esc(r.id)}">
+        <div class="t"><h3>${hl(r.project_title)}${unread[r.id] ? ` <span class="unread-dot" title="New messages">💬 ${unread[r.id]}</span>` : ''}</h3><span class="badge badge-${esc(r.status)}">${esc(TF.STATUS_LABEL[r.status])}</span></div>
+        <p>${hl(r.student_name)} · ${hl(r.college)} · ${esc(r.project_type)}${dueTag(r)}</p>
+        <p class="row-foot"><span>${hl(r.ref)}${t.price !== null ? ` · ${money(t.price)}${t.balance ? ` · <strong class="amt-due">due ${money(t.balance)}</strong>` : ' · <strong class="amt-ok">paid</strong>'}` : ''}</span><span class="req-open">Open ›</span></p>
       </button>`;
   }
 
@@ -458,7 +440,8 @@
 
   function switchView(v) {
     view = v;
-    history.replaceState(null, '', v !== 'requests' ? `?view=${v}` : (selectedId ? `?id=${selectedId}` : '?'));
+    if (v !== 'requests') selectedId = null;
+    history.replaceState(null, '', v !== 'requests' ? `?view=${v}` : '?');
     if (v === 'team') showTeam(); else render();
   }
 
@@ -472,21 +455,6 @@
       })
       .filter((x) => x.days <= 7)
       .sort((a, b) => a.days - b.days);
-  }
-
-  function dueHtml() {
-    const list = dueList();
-    if (!list.length) return '';
-    return `
-      <div class="due-box">
-        <h3>⏰ Due soon (${list.length})</h3>
-        <div class="due-items">${list.map(({ r, date, days, kind }) => `
-          <button type="button" class="due-item ${days < 0 ? 'over' : ''}" data-due="${esc(r.id)}">
-            <strong>${days < 0 ? `${-days} day${days === -1 ? '' : 's'} overdue` : days === 0 ? 'Today' : `In ${days} day${days === 1 ? '' : 's'}`}</strong>
-            <span>${esc(r.project_title)} · ${esc(r.student_name)}</span>
-            <small>${kind} ${fmtDate(date)} · ${esc(TF.STATUS_LABEL[r.status])}</small>
-          </button>`).join('')}</div>
-      </div>`;
   }
 
   // ── Excel export (CSV opens in Excel / Google Sheets) — superadmin ──
@@ -580,35 +548,110 @@
       </div>`;
   }
 
+  // The top of a project's page: everything important at a glance.
+  function projectHead(r) {
+    const t = TF.totals(r, paymentsOf(r.id));
+    const fact = (label, value, cls = '') => `<div class="fact ${cls}"><span>${label}</span><b>${value}</b></div>`;
+    return `
+      <header class="proj-head">
+        <div class="proj-top">
+          <div>
+            <div class="req-ref">${esc(r.ref)} · ${esc(r.project_type)}</div>
+            <h1>${esc(r.project_title)}</h1>
+            <p class="proj-who">${esc(r.student_name)} · ${esc(r.college)}${r.branch ? ` · ${esc(r.branch)}` : ''}</p>
+          </div>
+          <span class="badge badge-${esc(r.status)}">${esc(TF.STATUS_LABEL[r.status])}</span>
+        </div>
+        <div class="proj-facts">
+          ${fact('Price', t.price === null ? 'Not set' : money(t.price))}
+          ${fact('Paid', money(t.paid), 'ok')}
+          ${fact('Balance', t.price === null ? '—' : (t.balance ? money(t.balance) : 'Paid ✓'), t.balance ? 'due' : 'ok')}
+          ${fact('Deadline', r.deadline ? fmtDate(r.deadline) : '—', dueTag(r) ? 'due' : '')}
+          ${fact('Delivery', r.expected_delivery ? fmtDate(r.expected_delivery) : '—')}
+        </div>
+      </header>`;
+  }
+
   function render() {
     updateBell();
     if (view === 'team') { app.innerHTML = teamHtml(); return; }
     if (view === 'summary') { app.innerHTML = summaryHtml(); return; }
     if (selectedId && !all.some((r) => r.id === selectedId)) selectedId = null;
     const sel = all.find((r) => r.id === selectedId);
-    // The open request stays in the list even if a step moved it out of the current filter.
+    if (sel) {
+      app.innerHTML = `
+        <div class="proj-page">
+          <button type="button" class="btn btn-ghost btn-sm back-btn" data-back>← All projects</button>
+          ${projectHead(sel)}
+          <div class="detail" id="detail">${detailHtml(sel)}</div>
+        </div>`;
+      if (!extras[sel.id]) openExtras(sel.id); else chatShown();
+      return;
+    }
     const list = visible();
-    if (sel && !list.includes(sel)) list.unshift(sel);
+    const q = filter.q.trim();
     app.innerHTML = `
       ${tabsHtml()}
       <div class="dash-head">
-        <div><h1>Projects</h1><p class="portal-sub">Open a project — the yellow box always shows the next step.</p></div>
+        <div><h1>Projects</h1><p class="portal-sub">Tap a project to open it — the yellow box always shows the next step.</p></div>
         <button type="button" class="btn btn-ghost btn-sm" data-reload>↻ Refresh</button>
       </div>
-      ${dueHtml()}
-      <div class="chips" role="group" aria-label="Show">${chipsHtml()}</div>
       <div class="toolbar">
-        <input type="search" id="q" placeholder="Search name, college, project, phone, ID…" value="${esc(filter.q)}" aria-label="Search projects">
+        <input type="search" id="q" placeholder="Search project, name, college, phone, ID…" value="${esc(filter.q)}" aria-label="Search projects">
       </div>
-      <div class="req-list">${list.length ? list.map((r) => rowHtml(r) + (r === sel ? `<div class="detail" id="detail">${detailHtml(sel)}</div>` : '')).join('') : '<div class="portal-card empty"><p>No projects here.</p></div>'}</div>`;
-    if (sel && !extras[sel.id]) openExtras(sel.id);
-    else chatShown();
+      ${q ? `<p class="search-note">${list.length} result${list.length === 1 ? '' : 's'} for “${esc(q)}” in all projects</p>` : `<div class="chips" role="group" aria-label="Show">${chipsHtml()}</div>`}
+      <div class="req-list">${list.length ? list.map(rowHtml).join('') : `<div class="portal-card empty"><p>${q ? 'No project matches your search.' : 'No projects here.'}</p></div>`}</div>`;
   }
+
+  // Opens a project's page. where: 'chat' | 'pay' | 'files' | 'step' (the next-step box) | null
+  let listScroll = 0;
+  function openProject(id, where = null) {
+    if (!all.some((r) => r.id === id)) return;
+    if (!selectedId) listScroll = window.scrollY;
+    const same = selectedId === id;
+    selectedId = id;
+    view = 'requests';
+    tab = ['chat', 'pay', 'files'].includes(where) ? where : (same ? tab : null);
+    if (same) history.replaceState({ tf: 'project' }, '', `?id=${id}`);
+    else history.pushState({ tf: 'project' }, '', `?id=${id}`);
+    if (!same) window.scrollTo(0, 0);
+    if (extras[id]) { render(); goTo(where); } else { pendingGo = where; render(); }
+  }
+  let pendingGo; // where to jump once the project's chat / files have loaded
+
+  // Scrolls to a place on the open project's page and makes it glow.
+  function goTo(where) {
+    if (!where) { TFUI.spotlight(app.querySelector('.proj-head'), { block: 'start' }); return; }
+    if (where === 'step') { TFUI.spotlight(app.querySelector('.next-step')); return; }
+    const panel = app.querySelector(`[data-panel="${where}"]`);
+    TFUI.spotlight(panel, { block: 'start' });
+    if (where === 'chat') {
+      const ta = panel && panel.querySelector('textarea');
+      if (ta && window.matchMedia('(pointer: fine)').matches) setTimeout(() => ta.focus({ preventScroll: true }), 400);
+    }
+  }
+
+  function backToList() {
+    selectedId = null;
+    tab = null;
+    if (history.state && history.state.tf === 'project') { history.back(); return; }
+    history.replaceState(null, '', '?');
+    render();
+    window.scrollTo(0, listScroll);
+  }
+  window.addEventListener('popstate', () => {
+    const id = new URLSearchParams(window.location.search).get('id');
+    if (view !== 'requests') return;
+    selectedId = id && all.some((r) => r.id === id) ? id : null;
+    tab = null;
+    render();
+    window.scrollTo(0, selectedId ? 0 : listScroll);
+  });
 
   // Shows a message in the step box without re-drawing the form (keeps what the admin typed).
   function flash(text, ok = false) {
     const m = document.getElementById('save-msg');
-    if (!m) { window.alert(text); return; }
+    if (!m) { TFUI.toast(text, { tone: ok ? 'ok' : 'error' }); return; }
     m.hidden = false; m.className = `msg ${ok ? 'msg-ok' : 'msg-error'}`; m.textContent = text;
     m.scrollIntoView({ block: 'nearest' });
   }
@@ -645,17 +688,21 @@
     if (!detail) return;
     detail.innerHTML = detailHtml(all.find((r) => r.id === selectedId));
     chatShown();
-    if (note) {
+    if (note && ok) {
+      TFUI.toast(note, { tone: 'ok', action: waLink ? { label: 'Send on WhatsApp', href: waLink } : null, ms: waLink ? 9000 : 4500 });
+    } else if (note) {
       const m = document.getElementById('save-msg');
       m.hidden = false;
-      m.className = `msg ${ok ? 'msg-ok' : 'msg-error'}`;
-      m.innerHTML = `${esc(note)}${waLink ? ` <a class="btn btn-yellow btn-xs" style="margin-left:6px" href="${esc(waLink)}" target="_blank" rel="noopener">Send on WhatsApp</a>` : ''}`;
+      m.className = 'msg msg-error';
+      m.textContent = note;
     }
   }
 
-  async function openExtras(id, note, ok, waLink) {
+  async function openExtras(id) {
     await loadExtras(id);
-    if (selectedId === id) renderDetail(note, ok, waLink);
+    if (selectedId !== id) return;
+    renderDetail();
+    if (pendingGo !== undefined) { const w = pendingGo; pendingGo = undefined; goTo(w); }
   }
 
   // Re-render the list + detail, keeping a message on the detail.
@@ -749,7 +796,7 @@
 
     const removeBtn = e.target.closest('[data-remove]');
     if (removeBtn) {
-      if (!window.confirm(`Remove ${removeBtn.dataset.remove} from the team? They will lose admin access.`)) return;
+      if (!await TFUI.confirm(removeBtn, { text: 'They lose admin access.', yes: 'Remove', danger: true })) return;
       removeBtn.disabled = true;
       const { error } = await TF.sb.rpc('remove_admin', { target_email: removeBtn.dataset.remove });
       showTeam(error ? error.message : `${removeBtn.dataset.remove} was removed.`, !error);
@@ -758,18 +805,18 @@
     const del = e.target.closest('[data-delete]');
     if (del) {
       const r = all.find((x) => x.id === del.dataset.delete);
-      if (!r || !window.confirm(`Delete project ${r.ref} — ${r.project_title} permanently, with its payments, photos and history? This cannot be undone.`)) return;
+      if (!r || !await TFUI.confirm(del, { text: `Delete ${r.ref} with its payments, photos and history? This cannot be undone.`, yes: 'Delete forever', danger: true })) return;
       del.disabled = true;
       const { data: gone, error } = await TF.sb.from('project_requests').delete().eq('id', r.id).select('id');
       if (error || !gone || !gone.length) {
-        window.alert(`Could not delete: ${error ? error.message : 'only the superadmin can delete projects.'}`);
+        TFUI.toast(`Could not delete: ${error ? error.message : 'only the superadmin can delete projects.'}`, { tone: 'error', ms: 8000 });
         del.disabled = false;
         return;
       }
       all = all.filter((x) => x.id !== r.id);
-      selectedId = null;
-      history.replaceState(null, '', '?');
-      render();
+      payments = payments.filter((p) => p.request_id !== r.id);
+      backToList();
+      TFUI.toast(`${r.ref} deleted.`);
       return;
     }
 
@@ -788,7 +835,7 @@
             break;
           case 'reject':
             if (!msgText) { step.disabled = false; el.admin_message.focus(); fail('Write the reason in "Message to the student" first, then press Reject.'); return; }
-            if (!window.confirm(`Reject ${r.ref}? The student will see your message as the reason.`)) { step.disabled = false; return; }
+            if (!await TFUI.confirm(step, { text: 'The student sees your message as the reason.', yes: 'Yes, reject', danger: true })) { step.disabled = false; return; }
             await doStep(r, 'reject', { status: 'rejected', admin_message: msgText }, 'Project rejected');
             break;
           case 'finalize': {
@@ -796,7 +843,7 @@
             const delivery = v('expected_delivery');
             if (!price) { step.disabled = false; el.quoted_price.focus(); fail('Enter the price first.'); return; }
             if (!delivery) { step.disabled = false; el.expected_delivery.focus(); fail('Enter the delivery date before finalizing.'); return; }
-            if (!window.confirm(`Finalize at ${money(price)}? The student will see the project as booked.`)) { step.disabled = false; return; }
+            if (!await TFUI.confirm(step, { text: `Book it at ${money(price)}?`, yes: 'Yes, finalize' })) { step.disabled = false; return; }
             await doStep(r, 'finalize', {
               status: 'finalized', final_price: price, quoted_price: n('quoted_price') ?? price,
               expected_delivery: delivery, components: (v('components') || '').trim() || null, admin_message: msgText,
@@ -808,7 +855,7 @@
             break;
           case 'complete': {
             const t = TF.totals(r, paymentsOf(r.id));
-            if (t.balance && !window.confirm(`Balance of ${money(t.balance)} is still unpaid. Mark completed anyway?`)) { step.disabled = false; return; }
+            if (t.balance && !await TFUI.confirm(step, { text: `${money(t.balance)} is still unpaid.`, yes: 'Complete anyway' })) { step.disabled = false; return; }
             await doStep(r, 'complete', { status: 'completed' }, 'Project completed');
             break;
           }
@@ -830,7 +877,7 @@
     const delPay = e.target.closest('[data-del-pay]');
     if (delPay) {
       const p = payments.find((x) => x.id === delPay.dataset.delPay);
-      if (!p || !window.confirm(`Remove the payment of ${money(p.amount)} (${p.method}, ${fmtDate(p.paid_on)})? It stays in the history.`)) return;
+      if (!p || !await TFUI.confirm(delPay, { text: `Remove ${money(p.amount)} (${p.method})?`, yes: 'Remove', danger: true })) return;
       delPay.disabled = true;
       const { data: gone, error } = await TF.sb.from('payments').delete().eq('id', p.id).select('id');
       if (error || !gone || !gone.length) { delPay.disabled = false; flash(`Could not remove: ${error ? error.message : 'not allowed'}`); return; }
@@ -844,21 +891,9 @@
 
     const stat = e.target.closest('[data-stat]');
     if (stat) { filter.status = stat.dataset.stat; render(); return; }
-    const pick = e.target.closest('[data-pick], [data-due]');
-    if (pick) {
-      // Click opens the project under its card; clicking it again closes it. "Due soon" items always open.
-      const id = pick.dataset.pick || pick.dataset.due;
-      selectedId = pick.dataset.due ? id : (selectedId === id ? null : id);
-      tab = null;
-      history.replaceState(null, '', selectedId ? `?id=${selectedId}` : '?');
-      render();
-      const row = selectedId && app.querySelector(`.req-row[data-pick="${selectedId}"]`);
-      if (row) {
-        const top = row.getBoundingClientRect().top;
-        if (top < 70 || top > window.innerHeight * 0.6) window.scrollTo({ top: window.scrollY + top - 80, behavior: 'smooth' });
-      }
-      return;
-    }
+    if (e.target.closest('[data-back]')) { backToList(); return; }
+    const pick = e.target.closest('[data-pick]');
+    if (pick) { openProject(pick.dataset.pick); return; }
     const ex = e.target.closest('[data-export]');
     if (ex && isSuper) { if (ex.dataset.export === 'payments') exportPayments(); else exportRequests(); return; }
     if (e.target.closest('[data-reload]')) { Object.keys(extras).forEach((k) => delete extras[k]); reload(); }
@@ -900,11 +935,17 @@
     const x = extras[m.request_id];
     if (x && !x.chat.some((y) => y.id === m.id)) x.chat.push(m);
     unread[m.request_id] = (unread[m.request_id] || 0) + 1;
+    const r = all.find((y) => y.id === m.request_id);
+    const watching = m.request_id === selectedId && tab === 'chat' && document.visibilityState === 'visible';
+    if (r && !watching) {
+      TFUI.notify({ icon: '💬', title: `${r.student_name}: ${String(m.body).slice(0, 80)}`, body: r.project_title, tag: `chat-${r.id}`, onClick: () => openProject(r.id, 'chat') });
+    }
     if (x) TF.updateChatLog(app, m.request_id, x.chat, true);
     updateRow(m.request_id);
     if (m.request_id === selectedId) chatShown();
   }, async () => {
     if (view !== 'requests') return;
+    checkNewProjects();
     const old = unread;
     unread = await TF.unreadCounts(true);
     const changed = new Set([...Object.keys(old), ...Object.keys(unread)].filter((k) => (old[k] || 0) !== (unread[k] || 0)));
@@ -961,7 +1002,7 @@
     if (!amount || amount <= 0) { f.amount.focus(); flash('Enter the amount received.'); return; }
     if (!f.paid_on.value) { f.paid_on.focus(); return; }
     const t = TF.totals(r, paymentsOf(r.id));
-    if (t.balance !== null && amount > t.balance && !window.confirm(`${money(amount)} is more than the balance of ${money(t.balance)}. Record it anyway?`)) return;
+    if (t.balance !== null && amount > t.balance && !await TFUI.confirm(f.querySelector('[type="submit"]'), { text: `More than the balance of ${money(t.balance)}.`, yes: 'Record anyway' })) return;
     const btn = f.querySelector('[type="submit"]');
     btn.disabled = true; btn.textContent = 'Saving…';
     const { data, error } = await TF.sb.from('payments').insert({
@@ -1030,7 +1071,7 @@
     if (!file) return;
     try {
       if (dl) { await TF.downloadFile(file); return; }
-      if (!window.confirm(`Remove ${file.name}? The student will no longer be able to download it.`)) return;
+      if (!await TFUI.confirm(rm, { text: `Remove ${file.name}?`, yes: 'Remove', danger: true })) return;
       rm.disabled = true;
       await TF.removeFile(file);
       delete extras[selectedId];
@@ -1074,10 +1115,45 @@
     }
   });
 
+  // New projects registered while this page is open.
+  async function checkNewProjects() {
+    const { data, error } = await TF.sb.from('project_requests').select('*').order('created_at', { ascending: false }).limit(20);
+    if (error || !data) return;
+    const known = new Set(all.map((r) => r.id));
+    const fresh = data.filter((r) => !known.has(r.id)).reverse();
+    if (!fresh.length) return;
+    all = [...data.filter((r) => !known.has(r.id)), ...all];
+    fresh.forEach((r) => TFUI.notify({
+      icon: '🆕', tone: 'ok', title: `New project: ${r.project_title}`, body: `${r.student_name} · ${r.college}`, tag: `new-${r.id}`,
+      onClick: () => openProject(r.id, 'step'),
+    }));
+    if (!selectedId && !(document.activeElement && document.activeElement.id === 'q')) render(); else updateBell();
+  }
+
+  // Once a day: a popup for projects that are due soon or overdue.
+  function duePopup() {
+    const due = dueList();
+    const key = `tf-due-${today()}`;
+    if (!due.length || localStorage.getItem(key)) return;
+    localStorage.setItem(key, '1');
+    const over = due.filter((d) => d.days < 0).length;
+    const first = due[0];
+    TFUI.notify({
+      icon: over ? '🔴' : '⏰', tone: over ? 'error' : 'warn', ms: 12000, tag: 'due',
+      title: due.length === 1 ? `${first.r.project_title} — ${first.days < 0 ? 'overdue' : first.days === 0 ? 'due today' : `due in ${first.days} day${first.days === 1 ? '' : 's'}`}`
+        : `${due.length} projects due soon${over ? ` · ${over} overdue` : ''}`,
+      body: due.length === 1 ? `${first.kind} ${fmtDate(first.date)} · ${first.r.student_name}` : 'Tap to see them',
+      onClick: () => (due.length === 1 ? openProject(first.r.id, 'step') : document.querySelector('.bell').click()),
+    });
+  }
+
   if (view === 'team') {
     await load().catch(() => {});
     showTeam();
   } else {
+    if (selectedId) pendingGo = null;
     await reload();
   }
+  updateBell();
+  duePopup();
 })();

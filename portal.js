@@ -144,7 +144,7 @@
   function wireMedia(root, { getMedia, onChange }) {
     const say = (box, text, ok) => {
       const m = box.querySelector('[data-media-msg]');
-      if (!m) { if (!ok) window.alert(text); return; }
+      if (!m) { if (!ok && window.TFUI) window.TFUI.toast(text, { tone: 'error' }); return; }
       m.hidden = false; m.className = `msg ${ok ? 'msg-ok' : 'msg-error'}`; m.textContent = text;
     };
     root.addEventListener('submit', async (e) => {
@@ -178,7 +178,7 @@
       if (!b) return;
       const box = b.closest('[data-media]');
       const m = getMedia(box.dataset.media).find((x) => x.id === b.dataset.removeMedia);
-      if (!m || !window.confirm(`Remove this ${m.kind === 'photo' ? 'photo' : 'video link'}?`)) return;
+      if (!m || !(window.TFUI ? await window.TFUI.confirm(b, { yes: 'Remove', danger: true }) : window.confirm('Remove?'))) return;
       b.disabled = true;
       try {
         await removeMedia(m);
@@ -248,11 +248,14 @@
     }).join('');
   }
 
+  const REACTIONS = ['👍', '🙏', '✅', '👌', '😊', '🎉'];
+
   function chatHtml(requestId, messages, { asAdmin = false, notifyLabel = '' } = {}) {
     return `
       <div class="chat" data-chat="${esc(requestId)}">
         <div class="chat-log" aria-live="polite">${chatLogHtml(messages, asAdmin)}</div>
         <form class="chat-form" novalidate>
+          <div class="react-dock" role="group" aria-label="Quick replies">${REACTIONS.map((x) => `<button type="button" class="react" data-react="${x}" aria-label="Send ${x}">${x}</button>`).join('')}</div>
           <textarea name="body" rows="2" maxlength="2000" placeholder="Type a message…" aria-label="Message"></textarea>
           <button type="submit" class="btn btn-yellow btn-sm">Send</button>
           ${notifyLabel ? `<label class="check chat-notify"><input type="checkbox" name="notify" checked> ${esc(notifyLabel)}</label>` : ''}
@@ -272,20 +275,18 @@
   }
 
   // Send on button or Enter (Shift+Enter = new line). onSent(requestId, row, form) runs after a successful send.
+  // Reactions from the dock send right away, never email, and keep what is typed in the box.
   function wireChat(root, { asAdmin = false, onSent }) {
-    root.addEventListener('submit', async (e) => {
-      const f = e.target.closest('.chat-form');
-      if (!f) return;
-      e.preventDefault();
+    async function send(f, text, reaction) {
       const box = f.closest('[data-chat]');
       const err = f.querySelector('[data-chat-msg]');
       const btn = f.querySelector('[type="submit"]');
       err.hidden = true;
       btn.disabled = true;
       try {
-        const row = await sendChat(box.dataset.chat, f.body.value, asAdmin);
-        const notify = !f.notify || f.notify.checked;
-        f.body.value = '';
+        const row = await sendChat(box.dataset.chat, text, asAdmin);
+        const notify = !reaction && (!f.notify || f.notify.checked);
+        if (!reaction) f.body.value = '';
         await onSent(box.dataset.chat, row, notify);
       } catch (ex) {
         err.hidden = false;
@@ -293,7 +294,22 @@
       }
       btn.disabled = false;
       const ta = root.querySelector(`[data-chat="${CSS.escape(box.dataset.chat)}"] textarea`);
-      if (ta) ta.focus();
+      if (ta && !reaction) ta.focus();
+    }
+    root.addEventListener('submit', (e) => {
+      const f = e.target.closest('.chat-form');
+      if (!f) return;
+      e.preventDefault();
+      send(f, f.body.value, false);
+    });
+    root.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-react]');
+      const f = b && b.closest('.chat-form');
+      if (!f) return;
+      b.classList.remove('pop');
+      void b.offsetWidth;
+      b.classList.add('pop');
+      send(f, b.dataset.react, true);
     });
     root.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !e.target.closest('.chat-form')) return;

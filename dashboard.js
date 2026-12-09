@@ -23,6 +23,92 @@
   let unread = {}; // request id -> unread messages from Tech Fusion
   let files = []; // files Tech Fusion shared (report, PPT, code…)
 
+  // ── 🔔 Updates: what changed on your projects (approved, quotation, payment, files, messages) ──
+  const bell = TFUI.bell(document.querySelector('.portal-nav-right'), { label: 'Updates' });
+  const SNAP_KEY = `tf-snap-${user.id}`;
+  const FEED_KEY = `tf-feed-${user.id}`;
+  let feed = [];
+  try { feed = JSON.parse(localStorage.getItem(FEED_KEY) || '[]'); } catch (err) { feed = []; }
+  const saveFeed = () => { try { localStorage.setItem(FEED_KEY, JSON.stringify(feed.slice(0, 12))); } catch (err) { /* private mode */ } };
+  const STATUS_NEWS = {
+    approved: ['✅', 'Your project is approved'],
+    quoted: ['💰', 'Your quotation is ready'],
+    finalized: ['📌', 'Booked! Your project is finalized'],
+    in_progress: ['🛠️', 'Work has started on your project'],
+    completed: ['🎉', 'Your project is completed'],
+    rejected: ['✗', 'Your project was not accepted'],
+    cancelled: ['✗', 'Your request was cancelled'],
+    submitted: ['🕒', 'Your project is waiting for approval'],
+  };
+
+  function snapshot() {
+    return Object.fromEntries(requests.map((r) => {
+      const t = TF.totals(r, paymentsOf(r.id));
+      return [r.id, { s: r.status, paid: t.paid, files: files.filter((f) => f.request_id === r.id).length }];
+    }));
+  }
+  // Compares with what this browser saw last time and pops up every change.
+  function checkNews() {
+    let prev = null;
+    try { prev = JSON.parse(localStorage.getItem(SNAP_KEY) || 'null'); } catch (err) { prev = null; }
+    const now = snapshot();
+    try { localStorage.setItem(SNAP_KEY, JSON.stringify(now)); } catch (err) { /* private mode */ }
+    if (!prev) return;
+    const news = [];
+    requests.forEach((r) => {
+      const a = prev[r.id];
+      const b = now[r.id];
+      if (!a) return;
+      if (a.s !== b.s && STATUS_NEWS[b.s]) {
+        const [icon, title] = STATUS_NEWS[b.s];
+        const price = TF.totals(r, paymentsOf(r.id)).price;
+        news.push({ id: r.id, where: b.s === 'quoted' ? 'money' : 'card', icon, title: b.s === 'quoted' && price !== null ? `${title} — ${money(price)}` : title, sub: r.project_title });
+      }
+      if (b.paid > a.paid) news.push({ id: r.id, where: 'money', icon: '₹', title: `Payment of ${money(b.paid - a.paid)} received`, sub: r.project_title });
+      if (b.files > a.files) news.push({ id: r.id, where: 'files', icon: '📦', title: `${b.files - a.files} file${b.files - a.files > 1 ? 's' : ''} shared with you`, sub: r.project_title });
+    });
+    news.forEach((n) => {
+      feed.unshift({ ...n, at: Date.now(), seen: false });
+      TFUI.notify({ icon: n.icon, tone: n.icon === '✗' ? 'error' : 'ok', title: n.title, body: n.sub, tag: `${n.id}-${n.where}`, onClick: () => { markSeen(n); goTo(n.id, n.where); } });
+    });
+    if (news.length) saveFeed();
+  }
+  function markSeen(n) {
+    feed.forEach((f) => { if (f.id === n.id && f.where === n.where) f.seen = true; });
+    saveFeed();
+    updateBell();
+  }
+
+  function updateBell() {
+    const msgs = requests.filter((r) => unread[r.id]);
+    const live = feed.filter((f) => requests.some((r) => r.id === f.id));
+    bell.set([
+      { title: 'New messages', items: msgs.map((r) => ({ icon: '💬', title: `${unread[r.id]} new from Tech Fusion`, sub: r.project_title, onClick: () => goTo(r.id, 'chat') })) },
+      { title: 'Updates', items: live.slice(0, 8).map((f) => ({ icon: f.icon, title: f.title, sub: f.sub, seen: f.seen, onClick: () => { markSeen(f); goTo(f.id, f.where); } })) },
+    ], msgs.reduce((n, r) => n + unread[r.id], 0) + live.filter((f) => !f.seen).length);
+  }
+  // Opening the list counts the updates as seen (they stay listed).
+  bell.onOpen(() => { if (feed.some((f) => !f.seen)) { feed.forEach((f) => { f.seen = true; }); saveFeed(); setTimeout(updateBell, 1200); } });
+
+  let spotChat = null;
+  // Opens a project's card and jumps to: 'chat' | 'money' | 'files' | 'card'.
+  function goTo(id, where) {
+    if (!expanded.has(id)) { expanded.add(id); rerenderCard(id); }
+    const card = app.querySelector(`.req[data-id="${CSS.escape(id)}"]`);
+    if (!card) return;
+    if (where === 'chat') {
+      const d = card.querySelector('[data-chat-details]');
+      if (!d) return;
+      if (d.open && chats[id]) { TFUI.spotlight(d); return; }
+      spotChat = id; // highlighted once the messages have loaded
+      d.open = true;
+      d.scrollIntoView({ block: 'center' });
+      return;
+    }
+    const target = where === 'money' ? card.querySelector('.quote-box, .final-box') : where === 'files' ? card.querySelector('.files-box') : null;
+    TFUI.spotlight(target || card, { block: target ? 'center' : 'start' });
+  }
+
   async function loadProfile() {
     const { data } = await TF.sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
     const meta = user.user_metadata || {};
@@ -176,7 +262,7 @@
     return `
       <form class="review-box pform" data-review="${esc(r.id)}" novalidate>
         <h4>How was your experience?</h4>
-        <fieldset class="stars-pick" aria-label="Rating">
+        <fieldset class="stars-pick liquid-stars" aria-label="Rating">
           ${[5, 4, 3, 2, 1].map((n) => `<input type="radio" id="st-${esc(r.id)}-${n}" name="rating" value="${n}" ${rv && rv.rating === n ? 'checked' : ''}><label for="st-${esc(r.id)}-${n}" title="${n} star${n > 1 ? 's' : ''}">★</label>`).join('')}
         </fieldset>
         <label>Feedback
@@ -274,7 +360,6 @@
         </div>
         <button type="button" class="btn btn-yellow" data-new>+ Register a project</button>
       </div>
-      ${flash ? `<div class="msg msg-ok" role="status">${flash}</div>` : ''}
       <div class="dash-grid">
         <section aria-label="My projects">
           ${requests.length ? requests.map(requestHtml).join('') : `
@@ -308,7 +393,13 @@
   async function refresh(flash) {
     try {
       await loadAll();
-      render(flash);
+      render();
+      // After the student's own action, remember the new state (no popup for it); otherwise pop up what changed.
+      if (flash) {
+        try { localStorage.setItem(SNAP_KEY, JSON.stringify(snapshot())); } catch (err) { /* private mode */ }
+        TFUI.toast(flash.replace(/<[^>]+>/g, ''));
+      } else checkNews();
+      updateBell();
     } catch (err) {
       app.innerHTML = `<div class="portal-card portal-notice"><h2>Could not load your projects</h2><p>${esc(err.message || err)}</p><p><button type="button" class="btn btn-yellow" onclick="location.reload()">Try again</button></p></div>`;
     }
@@ -318,6 +409,7 @@
     const card = app.querySelector(`.req[data-id="${CSS.escape(id)}"]`);
     const r = requests.find((x) => x.id === id);
     if (card && r) card.outerHTML = requestHtml(r);
+    updateBell();
   }
 
   async function loadMediaFor(id, note) {
@@ -362,6 +454,7 @@
       const log = box.querySelector('.chat-log');
       log.scrollTop = log.scrollHeight;
     }
+    if (spotChat === id) { spotChat = null; TFUI.spotlight(app.querySelector(`[data-chat-details="${CSS.escape(id)}"]`)); }
     const head = app.querySelector('.dash-head');
     if (head && !totalUnread()) head.querySelectorAll('.portal-sub[style]').forEach((el) => el.remove());
   }
@@ -448,6 +541,8 @@
     } else {
       unread[id] = (unread[id] || 0) + 1;
       if (!openChats.has(id)) rerenderCard(id);
+      const r = requests.find((x) => x.id === id);
+      TFUI.notify({ icon: '💬', title: `Tech Fusion: ${String(m.body).slice(0, 80)}`, body: r.project_title, tag: `chat-${id}`, onClick: () => goTo(id, 'chat') });
     }
   }
   async function pollChats() {
@@ -459,6 +554,33 @@
       if (chats[id].length !== before) { TF.updateChatLog(app, id, chats[id], false); TF.markChatRead(id, false); unread[id] = 0; }
     }
     requests.forEach((r) => { if (!openChats.has(r.id) && (old[r.id] || 0) !== (unread[r.id] || 0)) rerenderCard(r.id); });
+    updateBell();
+    await pollProjects();
+  }
+
+  // Every 20 s while the page is open: redraw only the cards that changed, and pop up what changed.
+  async function pollProjects() {
+    const before = JSON.stringify([requests, payments, files]);
+    const keep = { requests, payments, reviews, files, unread };
+    try {
+      await loadAll();
+    } catch (err) {
+      ({ requests, payments, reviews, files, unread } = keep);
+      return;
+    }
+    if (JSON.stringify([requests, payments, files]) === before) return;
+    const busy = (id) => {
+      const card = app.querySelector(`.req[data-id="${CSS.escape(id)}"]`);
+      return card && [...card.querySelectorAll('textarea')].some((t) => t.value);
+    };
+    requests.forEach((r) => {
+      const old = keep.requests.find((x) => x.id === r.id);
+      const changed = !old || JSON.stringify(old) !== JSON.stringify(r)
+        || JSON.stringify(keep.payments.filter((p) => p.request_id === r.id)) !== JSON.stringify(paymentsOf(r.id))
+        || keep.files.filter((f) => f.request_id === r.id).length !== files.filter((f) => f.request_id === r.id).length;
+      if (changed && !busy(r.id)) rerenderCard(r.id);
+    });
+    checkNews();
   }
   TF.watchChat(gotMessage, pollChats);
 
@@ -525,10 +647,10 @@
     const cancel = e.target.closest('[data-cancel]');
     if (cancel) {
       const id = cancel.closest('[data-id]').dataset.id;
-      if (!window.confirm('Cancel this project request?')) return;
+      if (!await TFUI.confirm(cancel, { yes: 'Yes, cancel it', no: 'Keep it', danger: true })) return;
       cancel.disabled = true;
       const { error } = await TF.sb.from('project_requests').update({ status: 'cancelled' }).eq('id', id);
-      if (error) { window.alert(`Could not cancel: ${error.message}`); cancel.disabled = false; return; }
+      if (error) { TFUI.toast(`Could not cancel: ${error.message}`, { tone: 'error' }); cancel.disabled = false; return; }
       refresh('Request cancelled.');
     }
   });

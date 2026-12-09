@@ -797,8 +797,10 @@ create or replace function public.log_event(rid uuid, what text)
 returns void
 language sql security definer set search_path = public
 as $$
+  -- Skips projects that are being deleted (their payments and files go with them).
   insert into public.request_events (request_id, actor, action)
-  values (rid, coalesce(public.actor_label(), 'system'), what);
+  select rid, coalesce(public.actor_label(), 'system'), what
+  where exists (select 1 from public.project_requests where id = rid);
 $$;
 revoke execute on function public.log_event(uuid, text) from public, anon, authenticated;
 
