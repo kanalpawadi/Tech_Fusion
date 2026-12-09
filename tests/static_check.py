@@ -140,7 +140,8 @@ check("build copies ui.js", "ui.js" in (ROOT / "build.sh").read_text(encoding="u
 check("admin: superadmin shown as 'Tech Fusion' to the admin", "return 'Tech Fusion';" in ADMINJS)
 check("SQL: only the superadmin can list or add team members", "Only the superadmin can see the team." in SQL and "Only the superadmin can add team members." in SQL)
 check("SQL: records name the superadmin as 'Superadmin', not the email", "create or replace function public.actor_label()" in SQL)
-check("invoice live mode needs login (?ref=)", "params.get('ref')" in INV or "get('ref')" in INV)
+INVPAGE = (ROOT / "invoice-page.js").read_text(encoding="utf-8")
+check("invoice live mode needs login (?ref=)", "get('ref')" in INVPAGE and "TF.getUser()" in INVPAGE)
 check("documents: booking, quotation, receipt, final bill", all(t in INVJS for t in ["BOOKING CONFIRMATION", "QUOTATION", "PAYMENT RECEIPT", "FINAL BILL"]))
 check("invoice has seal and logo", "sealSvg(" in INVJS and "OFFICIAL" in INVJS)
 for t in ["payments", "project_media", "reviews", "request_events", "chat_messages"]:
@@ -198,8 +199,23 @@ check(f"no page image over 300 KB ({len(used_imgs)} checked)", not heavy, str(he
 total_kb = sum((ROOT / x).stat().st_size for x in used_imgs) // 1024
 check(f"total image weight under 2 MB ({total_kb} KB)", total_kb < 2048)
 
+# Security: no inline scripts or inline event handlers (the Content-Security-Policy blocks them), CDN scripts pinned with integrity
+import re as _re
+for _f in sorted(ROOT.glob("*.html")):
+    _h = _f.read_text(encoding="utf-8")
+    check(f"{_f.name}: no inline <script>", not _re.search(r"<script(?![^>]*\ssrc=)(?![^>]*application/ld\+json)[^>]*>", _h))
+    check(f"{_f.name}: no inline on*= handlers", not _re.search(r"\son(click|load|error|submit|change|input)=", _h))
+    for _src in _re.findall(r'<script src="(https://[^"]+)"[^>]*>', _h):
+        _tag = _re.search(r'<script src="' + _re.escape(_src) + r'"[^>]*>', _h).group(0)
+        check(f"{_f.name}: integrity on {_src.split('/npm/')[-1]}", "integrity=" in _tag and "crossorigin" in _tag)
+_hdr = (ROOT / "_headers").read_text(encoding="utf-8")
+check("headers: Content-Security-Policy without unsafe-inline scripts", "Content-Security-Policy:" in _hdr and "script-src 'self' https://cdn.jsdelivr.net;" in _hdr)
+check("headers: HSTS and Permissions-Policy", "Strict-Transport-Security" in _hdr and "Permissions-Policy" in _hdr)
+check("SQL: logged-out visitors can call only public_reviews()", "revoke execute on function %s from public, anon" in SQL)
+
 passed = sum(ok for _, ok, _ in results)
 for name, ok, detail in results:
     print(f"{'PASS' if ok else 'FAIL'}  {name}" + ("" if ok else f"  -> {detail}"))
+
 print(f"\n{passed}/{len(results)} passed")
 sys.exit(0 if passed == len(results) else 1)

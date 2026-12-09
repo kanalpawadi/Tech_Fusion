@@ -858,3 +858,69 @@ drop policy if exists "requests: superadmin deletes" on public.project_requests;
 drop policy if exists "requests: admins delete" on public.project_requests;
 create policy "requests: admins delete" on public.project_requests
   for delete using (public.is_admin());
+
+-- ─────────────────────────────────────────────────────────────
+-- 14. Money tracker: other income and expenses (admin + superadmin only).
+--     Project payments stay in public.payments and count as money in automatically.
+create table if not exists public.money_entries (
+  id          uuid primary key default gen_random_uuid(),
+  kind        text not null check (kind in ('in', 'out')),
+  entry_date  date not null default (now() at time zone 'Asia/Kolkata')::date,
+  amount      numeric(10, 2) not null check (amount > 0 and amount <= 10000000),
+  category    text not null check (char_length(category) between 1 and 40),
+  method      text not null default 'Cash' check (method in ('UPI', 'Cash', 'Bank transfer', 'Card', 'Other')),
+  note        text check (char_length(note) <= 200),
+  request_id  uuid references public.project_requests (id) on delete set null,
+  recorded_by text,
+  created_at  timestamptz not null default now()
+);
+create index if not exists money_entries_date_idx on public.money_entries (entry_date desc);
+alter table public.money_entries enable row level security;
+
+drop policy if exists "money: admins read" on public.money_entries;
+create policy "money: admins read" on public.money_entries for select using (public.is_admin());
+drop policy if exists "money: admins add" on public.money_entries;
+create policy "money: admins add" on public.money_entries for insert with check (public.is_admin());
+drop policy if exists "money: admins delete" on public.money_entries;
+create policy "money: admins delete" on public.money_entries for delete using (public.is_admin());
+grant select, insert, delete on public.money_entries to authenticated;
+
+-- Who added it and when are set by the database, not the browser.
+create or replace function public.stamp_money_entry()
+returns trigger language plpgsql security definer set search_path = public
+as $$
+begin
+  new.recorded_by := coalesce(public.actor_label(), 'admin');
+  new.created_at := now();
+  return new;
+end;
+$$;
+drop trigger if exists money_entries_stamp on public.money_entries;
+create trigger money_entries_stamp before insert on public.money_entries
+  for each row execute function public.stamp_money_entry();
+
+-- ─────────────────────────────────────────────────────────────
+-- 15. Security hardening: logged-out visitors may call only public_reviews().
+--     Postgres lets anyone call a new function by default. Every function here already checks
+--     who is calling, but taking the right away from "anon" means a visitor can't even try.
+--     Logged-in users keep the access Supabase gives them; the functions decide the rest.
+do $$
+declare f record;
+begin
+  for f in
+    select p.oid::regprocedure as sig
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.prokind = 'f'
+  loop
+    execute format('revoke execute on function %s from public, anon', f.sig);
+  end loop;
+end;
+$$;
+grant execute on function public.public_reviews(int) to anon, authenticated;
+grant execute on function public.my_role(), public.is_admin(), public.is_superadmin(),
+  public.can_access_request(uuid), public.can_access_media_path(text), public.mark_chat_read(uuid, boolean),
+  public.can_download_files(uuid), public.can_download_file_path(text),
+  public.list_admins(), public.add_admin(text, text), public.set_admin_role(text, text), public.remove_admin(text)
+  to authenticated;
+-- Functions added later are not callable by logged-out visitors either.
+alter default privileges in schema public revoke execute on functions from public, anon;

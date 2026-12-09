@@ -526,7 +526,10 @@
     document.querySelectorAll('[data-user-email]').forEach((el) => { el.textContent = user ? user.email : ''; });
     document.querySelectorAll('[data-signout]').forEach((b) => {
       b.hidden = !user;
-      b.addEventListener('click', signOut);
+      b.addEventListener('click', async () => {
+        if (window.TFUI && !await window.TFUI.confirm(b, { text: 'Log out?', yes: 'Log out', no: 'Stay' })) return;
+        signOut();
+      });
     });
   }
 

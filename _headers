@@ -1,8 +1,13 @@
-# Cloudflare Pages response headers (same rules as netlify.toml). build.sh copies this file into dist/.
+# Response headers for every page (Cloudflare). Content-Security-Policy lists every outside site the pages may use:
+# jsDelivr (scripts), Google Fonts, Supabase (data, files, live chat), FormSubmit/Web3Forms (emails), Google Maps (map). build.sh copies this file into dist/.
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: SAMEORIGIN
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin-allow-popups
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://vlnirzswxstxujqaaksr.supabase.co; connect-src 'self' https://vlnirzswxstxujqaaksr.supabase.co wss://vlnirzswxstxujqaaksr.supabase.co https://formsubmit.co https://api.web3forms.com; frame-src https://maps.google.com https://www.google.com; media-src 'self' blob:; worker-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self' https://formsubmit.co https://api.web3forms.com; frame-ancestors 'self'; upgrade-insecure-requests
 
 # Photos never change name, so browsers can keep them for a week.
 /assets/*

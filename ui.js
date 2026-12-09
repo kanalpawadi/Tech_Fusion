@@ -1,8 +1,9 @@
-// Tech Fusion portal UI components (admin, My Projects, login). Plain JS, no libraries.
+// Tech Fusion UI components, used on every page of the website. Plain JS, no libraries.
 //   TFUI.toast(text, opts)        dynamic message: a pill at the top that grows to show the text
 //   TFUI.confirm(button, opts)    split confirm: the button splits into "Cancel | Yes" (resolves true/false)
-//   Liquid tabs                   automatic for [role=tablist] and .chips: a yellow blob that stretches to the chosen tab
-//   Magnetic buttons              automatic for .btn-yellow / .magnetic on mouse devices: they lean towards the pointer
+//   Liquid tabs                   automatic for [role=tablist], .chips, .filters and the site menu: a blob that flows to the chosen item
+//   Magnetic buttons              automatic for .btn-yellow / .btn-outline / .magnetic on mouse devices: they lean towards the pointer
+//   WhatsApp message              on public pages, tapping a WhatsApp link shows "Opening WhatsApp…" with a fallback button
 (() => {
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -96,7 +97,7 @@
   }
 
   // ── Liquid tabs ──
-  const LISTS = '[role="tablist"], .chips, .filters';
+  const LISTS = '[role="tablist"], .chips, .filters, .nav-links';
   const lastBox = new Map(); // remembers where each kind of tab bar's blob was, so it can flow after a redraw
   const keyOf = (list) => list.id || [...list.classList].filter((c) => c !== 'has-liquid').join('.');
   function boxOf(el) { return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }; }
@@ -105,7 +106,7 @@
     blob.style.width = `${b.w}px`; blob.style.height = `${b.h}px`;
   }
   function syncList(list, animate = true) {
-    const cur = list.querySelector(':scope > [aria-selected="true"], :scope > [aria-pressed="true"]');
+    const cur = list.querySelector(':scope > [aria-selected="true"], :scope > [aria-pressed="true"], :scope > [aria-current="true"]');
     let blob = list.querySelector(':scope > .liquid');
     if (!cur || !cur.offsetWidth) { if (blob) blob.style.opacity = '0'; return; }
     const to = boxOf(cur);
@@ -158,7 +159,7 @@
   new MutationObserver((muts) => {
     if (muts.every((m) => m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].every((n) => n.classList && n.classList.contains('liquid')))) return;
     queue();
-  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-selected', 'aria-pressed', 'hidden'] });
+  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-selected', 'aria-pressed', 'aria-current', 'hidden'] });
   window.addEventListener('resize', () => syncAll(false));
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => syncAll(false)); else syncAll(false);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => syncAll(false));
@@ -168,7 +169,7 @@
     let cur = null;
     const release = () => { if (cur) { cur.style.transform = ''; cur.classList.remove('is-magnet'); cur = null; } };
     document.addEventListener('pointermove', (e) => {
-      const b = e.target.closest && e.target.closest('.portal .btn-yellow, .magnetic');
+      const b = e.target.closest && e.target.closest('.btn-yellow, .btn-outline, .magnetic');
       if (b !== cur) release();
       if (!b || b.disabled) return;
       cur = b;
@@ -181,6 +182,13 @@
     document.addEventListener('pointerleave', release);
     window.addEventListener('blur', release);
   }
+
+  // ── Public pages: "Opening WhatsApp…" when a WhatsApp link is tapped (with a button in case the phone blocked it) ──
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[href^="https://wa.me/"]');
+    if (!a || a.hasAttribute('data-no-toast') || document.querySelector('.portal-nav .portal-nav-right [data-signout]:not([hidden])')) return;
+    toast('Opening WhatsApp… just press Send there.', { tone: 'ok', icon: '💬', ms: 5000, action: { label: 'Open WhatsApp', href: a.href } });
+  });
 
   // ── Update popups (bottom corner cards, like a delivery app) + Chrome notifications ──
   let stack = null;

@@ -205,6 +205,8 @@
   const loadQrLib = () => qrLib || (qrLib = new Promise((resolve, reject) => {
     const sc = document.createElement('script');
     sc.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
+    sc.integrity = 'sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz';
+    sc.crossOrigin = 'anonymous';
     sc.onload = () => resolve(window.qrcode);
     sc.onerror = () => { qrLib = null; reject(new Error('QR code could not load')); };
     document.head.appendChild(sc);
@@ -402,7 +404,8 @@
       } else checkNews();
       updateBell();
     } catch (err) {
-      app.innerHTML = `<div class="portal-card portal-notice"><h2>Could not load your projects</h2><p>${esc(err.message || err)}</p><p><button type="button" class="btn btn-yellow" onclick="location.reload()">Try again</button></p></div>`;
+      app.innerHTML = `<div class="portal-card portal-notice"><h2>Could not load your projects</h2><p>${esc(err.message || err)}</p><p><button type="button" class="btn btn-yellow" data-reload-page>Try again</button></p></div>`;
+      app.querySelector('[data-reload-page]').addEventListener('click', () => window.location.reload());
     }
   }
 

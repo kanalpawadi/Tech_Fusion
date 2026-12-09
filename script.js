@@ -110,8 +110,74 @@ document.querySelectorAll('.card-action[data-filter]').forEach((link) =>
   link.addEventListener('click', () => {
     const btn = document.querySelector(`.filter[data-filter="${link.dataset.filter}"]`);
     if (btn) btn.click();
+    if (btn && window.TFUI) {
+      const n = [...projects].filter((p) => !p.hidden).length;
+      window.TFUI.toast(`Showing ${n} ${btn.dataset.filter === 'all' ? '' : `${btn.textContent.trim()} `}project${n === 1 ? '' : 's'}`, { tone: 'info', icon: '🔎', ms: 3500 });
+    }
   })
 );
+
+// Menu: the section on screen gets a liquid highlight that flows along the menu as you scroll (ui.js draws it).
+(function scrollSpy() {
+  const links = [...document.querySelectorAll('.nav-links a[href^="#"]:not(.btn)')];
+  const sections = links.map((a) => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  if (!sections.length) return;
+  let queued = false;
+  const update = () => {
+    queued = false;
+    const line = window.innerHeight * 0.4;
+    const passed = sections.filter((s) => s.getBoundingClientRect().top <= line);
+    const current = passed.length && passed[passed.length - 1].getBoundingClientRect().bottom > 0 ? passed[passed.length - 1] : null;
+    links.forEach((a) => {
+      const on = current && a.getAttribute('href') === `#${current.id}`;
+      if (on && a.getAttribute('aria-current') !== 'true') a.setAttribute('aria-current', 'true');
+      if (!on && a.hasAttribute('aria-current')) a.removeAttribute('aria-current');
+    });
+  };
+  window.addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(update); } }, { passive: true });
+  window.addEventListener('resize', update);
+  update();
+})();
+
+// Floating WhatsApp button opens a quick dock of topics; each one starts a chat with the right first message.
+(function whatsappDock() {
+  const fab = document.querySelector('.wa-float');
+  if (!fab) return;
+  const topics = [
+    ['🎓', 'Final-year project', 'Hi Tech Fusion, I want to discuss a final-year project.'],
+    ['🔌', 'IoT / electronics', 'Hi Tech Fusion, I need an IoT / electronics project.'],
+    ['💻', 'Web / app', 'Hi Tech Fusion, I need a web / app project.'],
+    ['🤖', 'AI / ML', 'Hi Tech Fusion, I need an AI / ML project.'],
+    ['📚', 'Training / internship', 'Hi Tech Fusion, I want details about training / internship.'],
+    ['💬', 'Something else', 'Hi Tech Fusion, I have a question.'],
+  ];
+  const dock = document.createElement('div');
+  dock.className = 'wa-dock';
+  dock.id = 'wa-dock';
+  dock.hidden = true;
+  dock.setAttribute('role', 'menu');
+  dock.setAttribute('aria-label', 'Chat on WhatsApp about');
+  dock.innerHTML = topics.map(([icon, label, text], i) => `
+    <a role="menuitem" style="--i:${i}" href="https://wa.me/919689633915?text=${encodeURIComponent(text)}" target="_blank" rel="noopener"><span aria-hidden="true">${icon}</span>${label}</a>`).join('');
+  fab.after(dock);
+  fab.setAttribute('aria-haspopup', 'menu');
+  fab.setAttribute('aria-controls', 'wa-dock');
+  fab.setAttribute('aria-expanded', 'false');
+  const setOpen = (open) => {
+    dock.hidden = !open;
+    fab.setAttribute('aria-expanded', String(open));
+    fab.classList.toggle('open', open);
+  };
+  fab.addEventListener('click', (e) => {
+    e.preventDefault();
+    setOpen(dock.hidden);
+    if (!dock.hidden) dock.querySelector('a').focus({ preventScroll: true });
+  });
+  dock.addEventListener('click', (e) => { if (e.target.closest('a')) setTimeout(() => setOpen(false), 50); });
+  document.addEventListener('click', (e) => { if (!dock.hidden && !dock.contains(e.target) && !fab.contains(e.target)) setOpen(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !dock.hidden) { setOpen(false); fab.focus(); } });
+  window.addEventListener('scroll', () => { if (!dock.hidden && fab.classList.contains('wa-away')) setOpen(false); }, { passive: true });
+})();
 
 // Hide the floating WhatsApp button while a form's submit area is on screen
 const waFloat = document.querySelector('.wa-float');

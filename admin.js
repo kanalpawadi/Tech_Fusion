@@ -28,11 +28,16 @@
   let all = [];
   let payments = [];
   let reviews = [];
+  let ledger = [];           // money_entries: other income and expenses
+  let moneyMissing = false;  // true until section 14 of supabase/schema.sql has been run
+  let moneyMonth = '';       // 'YYYY-MM' shown on the Money tab
+  let moneyKind = 'out';     // the add form: 'out' (expense) or 'in' (other income)
   const extras = {}; // request id -> { media, events, chat, files } loaded when the request is opened
   let selectedId = new URLSearchParams(window.location.search).get('id');
   let tab = null; // tab of the open request: details | chat | pay | files | more
   const filter = { status: 'open', q: '' };
-  let view = isSuper ? ({ team: 'team', summary: 'summary' }[new URLSearchParams(window.location.search).get('view')] || 'requests') : 'requests';
+  const askedView = new URLSearchParams(window.location.search).get('view');
+  let view = ({ money: 'money', summary: 'money', team: isSuper ? 'team' : '' }[askedView]) || 'requests';
   let team = [];
   let unread = {}; // request id -> unread messages from the student
 
@@ -58,15 +63,18 @@
   const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10); // India date
 
   async function load() {
-    const [r, p, v] = await Promise.all([
+    const [r, p, v, m] = await Promise.all([
       TF.sb.from('project_requests').select('*').order('created_at', { ascending: false }).limit(1000),
       TF.sb.from('payments').select('*').order('paid_on').order('created_at').limit(5000),
       TF.sb.from('reviews').select('*').limit(2000),
+      TF.sb.from('money_entries').select('*').order('entry_date', { ascending: false }).limit(5000),
     ]);
     if (r.error) throw r.error;
     all = r.data || [];
     payments = p.data || [];
     reviews = v.data || [];
+    moneyMissing = !!m.error;
+    ledger = m.data || [];
     unread = await TF.unreadCounts(true);
   }
 
@@ -121,6 +129,7 @@
       if (filter.status === 'open' && !OPEN.includes(r.status)) return false;
       if (filter.status === 'completed' && r.status !== 'completed') return false;
       if (filter.status === 'closed' && !['rejected', 'cancelled'].includes(r.status)) return false;
+      if (!['open', 'completed', 'closed', 'all'].includes(filter.status) && r.status !== filter.status) return false;
       return true;
     });
   }
@@ -133,6 +142,9 @@
     ];
     const closedN = all.filter((r) => ['rejected', 'cancelled'].includes(r.status)).length;
     if (closedN || filter.status === 'closed') chips.splice(2, 0, ['closed', 'Closed', closedN]);
+    if (!chips.some(([k]) => k === filter.status) && TF.STATUS_LABEL[filter.status]) {
+      chips.unshift([filter.status, TF.STATUS_LABEL[filter.status], all.filter((r) => r.status === filter.status).length]);
+    }
     return chips.map(([k, label, n]) => `
       <button type="button" class="chip" data-stat="${k}" aria-pressed="${filter.status === k}">${label} <b>${n}</b></button>`).join('');
   }
@@ -391,13 +403,13 @@
     if (name === 'chat') chatShown();
   }
 
-  // ── Page tabs (superadmin only) ──
-  const tabsHtml = () => (isSuper ? `
+  // ── Page tabs: Projects and Money for the admin and superadmin; Team for the superadmin ──
+  const tabsHtml = () => `
     <div class="auth-tabs admin-tabs" role="tablist">
       <button type="button" role="tab" data-view="requests" aria-selected="${view === 'requests'}">Projects</button>
-      <button type="button" role="tab" data-view="summary" aria-selected="${view === 'summary'}">Summary</button>
-      <button type="button" role="tab" data-view="team" aria-selected="${view === 'team'}">Team</button>
-    </div>` : '');
+      <button type="button" role="tab" data-view="money" aria-selected="${view === 'money'}">Money</button>
+      ${isSuper ? `<button type="button" role="tab" data-view="team" aria-selected="${view === 'team'}">Team</button>` : ''}
+    </div>`;
 
   // ── Team (superadmin only) ──
   function teamHtml() {
@@ -458,7 +470,7 @@
       .sort((a, b) => a.days - b.days);
   }
 
-  // ── Excel export (CSV opens in Excel / Google Sheets) — superadmin ──
+  // ── Excel export (CSV opens in Excel / Google Sheets) ──
   function downloadCsv(name, header, rows) {
     const cell = (v) => {
       const t = v === null || v === undefined ? '' : String(v);
@@ -494,59 +506,189 @@
     downloadCsv(`TechFusion-Payments-${today()}.csv`, ['Date', 'Booking ID', 'Student', 'Project', 'Amount (Rs)', 'Method', 'Reference', 'Note', 'Recorded by'], rows);
   }
 
-  // ── Monthly summary (superadmin) ──
-  function summaryHtml() {
-    const month = (d) => String(d || '').slice(0, 7);
-    const label = (m) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-    const now = today().slice(0, 7);
-    const months = [];
-    for (let i = 0; i < 12; i += 1) {
-      const d = new Date(`${now}-01T00:00:00`);
-      d.setMonth(d.getMonth() - i);
-      months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
-    }
-    const stat = (m) => {
-      const got = payments.filter((p) => month(p.paid_on) === m).reduce((s, p) => s + Number(p.amount), 0);
-      const fresh = all.filter((r) => month(r.created_at) === m).length;
-      const done = all.filter((r) => r.status === 'completed' && month(r.completed_at) === m).length;
-      const rv = reviews.filter((v) => month(v.created_at) === m);
-      const avg = rv.length ? (rv.reduce((s, v) => s + v.rating, 0) / rv.length).toFixed(1) : '—';
-      return { got, fresh, done, avg, nrev: rv.length };
+  // ── Money tab (admin + superadmin): money in, money out and profit for each month, plus project counts ──
+  const OUT_CATS = ['Components & parts', 'Rent', 'Electricity & internet', 'Salary', 'Travel', 'Printing', 'Marketing', 'Tools & equipment', 'Other'];
+  const IN_CATS = ['Training / internship', 'Workshop', 'Repair / service', 'Other income'];
+  const METHODS = ['Cash', 'UPI', 'Bank transfer', 'Card', 'Other'];
+  const STATUS_ORDER = ['submitted', 'approved', 'quoted', 'finalized', 'in_progress', 'completed', 'rejected', 'cancelled'];
+  const sum = (list) => list.reduce((t, x) => t + Number(x.amount || 0), 0);
+  const inMonth = (d, m) => String(d || '').slice(0, 7) === m;
+  const monthLabel = (m) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  const shortMonth = (m) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+  function shiftMonth(m, by) {
+    const d = new Date(`${m}-01T00:00:00`);
+    d.setMonth(d.getMonth() + by);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+  // Money spent on one project (expenses linked to it).
+  const spentOn = (id) => sum(ledger.filter((e) => e.kind === 'out' && e.request_id === id));
+
+  function monthStat(m) {
+    const projectIn = sum(payments.filter((p) => inMonth(p.paid_on, m)));
+    const otherIn = sum(ledger.filter((e) => e.kind === 'in' && inMonth(e.entry_date, m)));
+    const out = sum(ledger.filter((e) => e.kind === 'out' && inMonth(e.entry_date, m)));
+    const rv = reviews.filter((v) => inMonth(v.created_at, m));
+    return {
+      projectIn, otherIn, in: projectIn + otherIn, out, profit: projectIn + otherIn - out,
+      fresh: all.filter((r) => inMonth(r.created_at, m)).length,
+      finalized: all.filter((r) => inMonth(r.finalized_at, m)).length,
+      done: all.filter((r) => r.status === 'completed' && inMonth(r.completed_at, m)).length,
+      rating: rv.length ? (rv.reduce((t, v) => t + v.rating, 0) / rv.length).toFixed(1) : '',
     };
-    const cur = stat(now);
-    const totalGot = payments.reduce((s, p) => s + Number(p.amount), 0);
-    const due = all.filter((r) => OPEN.includes(r.status) || r.status === 'completed').reduce((s, r) => s + (TF.totals(r, paymentsOf(r.id)).balance || 0), 0);
-    const allAvg = reviews.length ? (reviews.reduce((s, v) => s + v.rating, 0) / reviews.length).toFixed(1) : '—';
+  }
+
+  // Everything that happened to money in month m, newest first.
+  function monthEntries(m) {
+    const byId = Object.fromEntries(all.map((r) => [r.id, r]));
+    const fromPayments = payments.filter((p) => inMonth(p.paid_on, m)).map((p) => {
+      const r = byId[p.request_id] || {};
+      return { kind: 'in', date: p.paid_on, amount: Number(p.amount), category: 'Project payment', method: p.method,
+        note: [r.ref, r.student_name].filter(Boolean).join(' · '), project: r, auto: true, at: p.created_at };
+    });
+    const fromEntries = ledger.filter((e) => inMonth(e.entry_date, m)).map((e) => ({
+      id: e.id, kind: e.kind, date: e.entry_date, amount: Number(e.amount), category: e.category, method: e.method,
+      note: e.note || '', project: byId[e.request_id] || null, by: e.recorded_by, at: e.created_at,
+    }));
+    return [...fromPayments, ...fromEntries].sort((x, y) => (x.date === y.date ? String(y.at).localeCompare(String(x.at)) : y.date.localeCompare(x.date)));
+  }
+
+  function moneyHtml() {
+    const now = today().slice(0, 7);
+    if (!moneyMonth || moneyMonth > now) moneyMonth = now;
+    const m = moneyMonth;
+    const st = monthStat(m);
+    const entries = monthEntries(m);
+    const owed = all.filter((r) => OPEN.includes(r.status) || r.status === 'completed').reduce((t, r) => t + (TF.totals(r, paymentsOf(r.id)).balance || 0), 0);
+    const counts = Object.fromEntries(STATUS_ORDER.map((k) => [k, all.filter((r) => r.status === k).length]));
+    const outs = entries.filter((e) => e.kind === 'out');
+    const byCat = OUT_CATS.map((c) => [c, sum(outs.filter((e) => e.category === c))]).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]);
+    const maxCat = byCat.length ? byCat[0][1] : 0;
+    const months = Array.from({ length: 12 }, (_, i) => shiftMonth(now, -i));
+    const cats = moneyKind === 'out' ? OUT_CATS : IN_CATS;
+    const defDate = m === now ? today() : `${m}-01`;
+    const projOptions = all.filter((r) => !['rejected', 'cancelled'].includes(r.status))
+      .map((r) => `<option value="${esc(r.id)}">${esc(r.ref)} · ${esc(r.project_title)}</option>`).join('');
+
     return `
       ${tabsHtml()}
       <div class="dash-head">
-        <div><h1>Summary</h1><p class="portal-sub">Money collected, projects and ratings — by month.</p></div>
+        <div><h1>Money</h1><p class="portal-sub">Money in, money out and profit for each month. Project payments are counted automatically.</p></div>
         <div class="req-actions" style="margin:0">
-          <button type="button" class="btn btn-ghost btn-sm" data-export="requests">⬇ Projects (Excel)</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-export="payments">⬇ Payments (Excel)</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-export="month">⬇ ${esc(shortMonth(m))} (Excel)</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-export="requests">⬇ Projects</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-export="payments">⬇ Payments</button>
         </div>
       </div>
-      <h3 class="sum-h">This month · ${label(now)}</h3>
-      <div class="stats">
-        <div class="stat"><b>${money(cur.got)}</b><span>Collected</span></div>
-        <div class="stat"><b>${cur.fresh}</b><span>New projects</span></div>
-        <div class="stat"><b>${cur.done}</b><span>Completed</span></div>
-        <div class="stat"><b>${cur.avg}${cur.nrev ? ' ★' : ''}</b><span>Rating (${cur.nrev} review${cur.nrev === 1 ? '' : 's'})</span></div>
+      ${moneyMissing ? '<p class="msg msg-error">Expenses can\'t be saved yet: run section 14 of supabase/schema.sql in Supabase. Project payments still show below.</p>' : ''}
+
+      <div class="month-nav">
+        <button type="button" class="btn btn-ghost btn-sm" data-month="-1" aria-label="Previous month">◀</button>
+        <h2>${esc(monthLabel(m))}</h2>
+        <button type="button" class="btn btn-ghost btn-sm" data-month="1" aria-label="Next month" ${m >= now ? 'disabled' : ''}>▶</button>
+        ${m !== now ? '<button type="button" class="btn btn-ghost btn-sm" data-month="0">This month</button>' : ''}
       </div>
-      <h3 class="sum-h">All time</h3>
-      <div class="stats">
-        <div class="stat"><b>${money(totalGot)}</b><span>Collected</span></div>
-        <div class="stat"><b>${money(due)}</b><span>Balance to collect</span></div>
-        <div class="stat"><b>${all.length}</b><span>Projects</span></div>
-        <div class="stat"><b>${allAvg}${reviews.length ? ' ★' : ''}</b><span>Average rating</span></div>
+      <div class="stats money-stats">
+        <div class="stat money-in"><b>${money(st.in)}</b><span>Money in</span><small>${money(st.projectIn)} projects${st.otherIn ? ` + ${money(st.otherIn)} other` : ''}</small></div>
+        <div class="stat money-out"><b>${money(st.out)}</b><span>Money out</span><small>${outs.length} expense${outs.length === 1 ? '' : 's'}</small></div>
+        <div class="stat ${st.profit < 0 ? 'money-loss' : 'money-profit'}"><b>${st.profit < 0 ? '−' : ''}${money(Math.abs(st.profit))}</b><span>${st.profit < 0 ? 'Loss' : 'Profit'}</span><small>in − out</small></div>
+        <div class="stat"><b>${money(owed)}</b><span>Still to collect</span><small>balances students owe (all months)</small></div>
       </div>
+
+      <h3 class="sum-h">Projects</h3>
+      <div class="stats proj-counts">
+        <div class="stat"><b>${st.fresh}</b><span>New in ${esc(shortMonth(m))}</span></div>
+        <div class="stat"><b>${st.finalized}</b><span>Finalized in ${esc(shortMonth(m))}</span></div>
+        <div class="stat"><b>${st.done}</b><span>Completed in ${esc(shortMonth(m))}</span></div>
+        <div class="stat"><b>${st.rating ? `${st.rating} ★` : '—'}</b><span>Rating in ${esc(shortMonth(m))}</span></div>
+      </div>
+      <p class="hint" style="margin:-6px 0 8px">Right now · tap one to see those projects</p>
+      <div class="status-counts">
+        ${STATUS_ORDER.filter((k) => counts[k] || OPEN.includes(k) || k === 'completed').map((k) => `
+          <button type="button" class="status-count" data-show-status="${k}"><span class="badge badge-${k}">${esc(TF.STATUS_LABEL[k])}</span><b>${counts[k]}</b></button>`).join('')}
+        <button type="button" class="status-count" data-show-status="all"><span>All projects</span><b>${all.length}</b></button>
+      </div>
+
+      <div class="money-grid">
+        <form class="portal-card pform money-form" id="money-form" novalidate>
+          <h3>Add to ${esc(shortMonth(m))}</h3>
+          <div class="chips" role="tablist" aria-label="Type">
+            <button type="button" class="chip" role="tab" data-kind="out" aria-selected="${moneyKind === 'out'}" aria-pressed="${moneyKind === 'out'}">− Money out</button>
+            <button type="button" class="chip" role="tab" data-kind="in" aria-selected="${moneyKind === 'in'}" aria-pressed="${moneyKind === 'in'}">+ Other money in</button>
+          </div>
+          <div class="row">
+            <label>Amount (₹)<input type="number" name="amount" min="1" step="0.01" inputmode="decimal" required></label>
+            <label>Date<input type="date" name="entry_date" value="${defDate}" max="${today()}" required></label>
+          </div>
+          <div class="row">
+            <label>${moneyKind === 'out' ? 'Spent on' : 'From'}<select name="category">${cats.map((c) => `<option>${esc(c)}</option>`).join('')}</select></label>
+            <label>${moneyKind === 'out' ? 'Paid by' : 'Received by'}<select name="method">${METHODS.map((x) => `<option>${x}</option>`).join('')}</select></label>
+          </div>
+          ${moneyKind === 'out' ? `<label>For a project? <span class="hint" style="display:inline">(optional: shows that project's profit)</span><select name="request_id"><option value="">— Not for a project —</option>${projOptions}</select></label>` : ''}
+          <label>Note <span class="hint" style="display:inline">(optional)</span><input type="text" name="note" maxlength="200" placeholder="${moneyKind === 'out' ? 'e.g. ESP32 × 5, sensors' : 'e.g. Arduino workshop, 12 students'}"></label>
+          <p class="msg" id="money-msg" hidden></p>
+          <button type="submit" class="btn btn-yellow btn-block" ${moneyMissing ? 'disabled' : ''}>${moneyKind === 'out' ? 'Save expense' : 'Save income'}</button>
+        </form>
+
+        <div class="portal-card money-cats">
+          <h3>Where the money went</h3>
+          ${byCat.length ? byCat.map(([c, v]) => `
+            <div class="cat-row"><span>${esc(c)}</span><b>${money(v)}</b><i style="--w:${Math.max(4, Math.round((v / maxCat) * 100))}%"></i></div>`).join('')
+            : `<p class="muted">No expenses in ${esc(shortMonth(m))} yet.</p>`}
+        </div>
+      </div>
+
+      <h3 class="sum-h">${esc(monthLabel(m))} · ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}</h3>
+      <div class="portal-card money-list">
+        ${entries.length ? entries.map((e) => `
+          <div class="money-row ${e.kind}">
+            <span class="money-sign" aria-hidden="true">${e.kind === 'in' ? '+' : '−'}</span>
+            <div class="money-what">
+              <b>${esc(e.category)}</b>
+              <small>${fmtDate(e.date)} · ${esc(e.method || '')}${e.note ? ` · ${esc(e.note)}` : ''}${!e.auto && e.project ? ` · ${esc(e.project.ref)}` : ''}${e.by ? ` · by ${esc(who(e.by))}` : ''}</small>
+            </div>
+            <b class="money-amt">${e.kind === 'in' ? '+' : '−'}${money(e.amount)}</b>
+            ${e.auto ? (e.project && e.project.id ? `<button type="button" class="btn btn-ghost btn-sm" data-pick="${esc(e.project.id)}">Open</button>` : '<span></span>')
+              : `<button type="button" class="btn btn-ghost btn-sm btn-danger" data-del-money="${esc(e.id)}" aria-label="Delete this entry">✕</button>`}
+          </div>`).join('') : `<p class="muted" style="padding:16px">Nothing recorded in ${esc(monthLabel(m))}.</p>`}
+      </div>
+
       <h3 class="sum-h">Last 12 months</h3>
       <div class="portal-card sum-table-wrap">
         <table class="sum-table">
-          <thead><tr><th>Month</th><th>Collected</th><th>New</th><th>Completed</th><th>Rating</th></tr></thead>
-          <tbody>${months.map((m) => { const x = stat(m); return `<tr><td>${label(m)}</td><td>${money(x.got)}</td><td>${x.fresh}</td><td>${x.done}</td><td>${x.avg}</td></tr>`; }).join('')}</tbody>
+          <thead><tr><th>Month</th><th>Money in</th><th>Money out</th><th>Profit</th><th>New</th><th>Finalized</th><th>Completed</th></tr></thead>
+          <tbody>${months.map((x) => { const t = monthStat(x); return `<tr class="${x === m ? 'is-current' : ''}" data-goto-month="${x}"><td>${esc(shortMonth(x))}</td><td>${money(t.in)}</td><td>${money(t.out)}</td><td class="${t.profit < 0 ? 'neg' : ''}">${t.profit < 0 ? '−' : ''}${money(Math.abs(t.profit))}</td><td>${t.fresh}</td><td>${t.finalized}</td><td>${t.done}</td></tr>`; }).join('')}</tbody>
         </table>
       </div>`;
+  }
+
+  function exportMonth() {
+    const m = moneyMonth || today().slice(0, 7);
+    const rows = monthEntries(m).reverse().map((e) => [e.date, e.kind === 'in' ? 'In' : 'Out', e.category, e.kind === 'in' ? e.amount : -e.amount,
+      e.method, e.project ? [e.project.ref, e.project.project_title].filter(Boolean).join(' · ') : '', e.auto ? '' : e.note, e.by || '']);
+    const st = monthStat(m);
+    rows.push([], ['', '', 'Money in', st.in], ['', '', 'Money out', -st.out], ['', '', 'Profit', st.profit]);
+    downloadCsv(`TechFusion-Money-${m}.csv`, ['Date', 'In / Out', 'Category', 'Amount (Rs)', 'Method', 'Project', 'Note', 'Added by'], rows);
+  }
+
+  async function saveMoney(f) {
+    const msg = document.getElementById('money-msg');
+    const say = (text, ok = false) => { msg.hidden = false; msg.className = `msg ${ok ? 'msg-ok' : 'msg-error'}`; msg.textContent = text; };
+    const amount = Number(f.amount.value);
+    if (!(amount > 0)) { say('Please enter the amount.'); f.amount.focus(); return; }
+    if (!f.entry_date.value) { say('Please pick the date.'); f.entry_date.focus(); return; }
+    const row = { kind: moneyKind, amount, entry_date: f.entry_date.value, category: f.category.value, method: f.method.value, note: f.note.value.trim() || null };
+    if (f.request_id && f.request_id.value) row.request_id = f.request_id.value;
+    const btn = f.querySelector('[type=submit]');
+    btn.disabled = true;
+    const { data, error } = await TF.sb.from('money_entries').insert(row).select().single();
+    btn.disabled = false;
+    if (error) { say(`Could not save: ${error.message}`); return; }
+    ledger.unshift(data);
+    moneyMonth = data.entry_date.slice(0, 7) > today().slice(0, 7) ? moneyMonth : data.entry_date.slice(0, 7);
+    render();
+    TFUI.toast(`${moneyKind === 'out' ? 'Expense' : 'Income'} of ${money(amount)} saved.`);
+    const again = document.querySelector('#money-form [name=amount]');
+    if (again) again.focus({ preventScroll: true });
   }
 
   // The top of a project's page: everything important at a glance.
@@ -567,6 +709,7 @@
           ${fact('Price', t.price === null ? 'Not set' : money(t.price))}
           ${fact('Paid', money(t.paid), 'ok')}
           ${fact('Balance', t.price === null ? '—' : (t.balance ? money(t.balance) : 'Paid ✓'), t.balance ? 'due' : 'ok')}
+          ${spentOn(r.id) ? fact('Spent', money(spentOn(r.id)), 'due') + fact('Profit so far', `${t.paid - spentOn(r.id) < 0 ? '−' : ''}${money(Math.abs(t.paid - spentOn(r.id)))}`, t.paid - spentOn(r.id) < 0 ? 'due' : 'ok') : ''}
           ${fact('Deadline', r.deadline ? fmtDate(r.deadline) : '—', dueTag(r) ? 'due' : '')}
           ${fact('Delivery', r.expected_delivery ? fmtDate(r.expected_delivery) : '—')}
         </div>
@@ -576,7 +719,7 @@
   function render() {
     updateBell();
     if (view === 'team') { app.innerHTML = teamHtml(); return; }
-    if (view === 'summary') { app.innerHTML = summaryHtml(); return; }
+    if (view === 'money') { app.innerHTML = moneyHtml(); return; }
     if (selectedId && !all.some((r) => r.id === selectedId)) selectedId = null;
     const sel = all.find((r) => r.id === selectedId);
     if (sel) {
@@ -890,13 +1033,39 @@
       return;
     }
 
+    const mv = e.target.closest('[data-month]');
+    if (mv) { const d = Number(mv.dataset.month); moneyMonth = d ? shiftMonth(moneyMonth, d) : today().slice(0, 7); render(); return; }
+    const gm = e.target.closest('[data-goto-month]');
+    if (gm) { moneyMonth = gm.dataset.gotoMonth; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    const kind = e.target.closest('[data-kind]');
+    if (kind) { moneyKind = kind.dataset.kind; render(); const a = document.querySelector('#money-form [name=amount]'); if (a) a.focus({ preventScroll: true }); return; }
+    const ss = e.target.closest('[data-show-status]');
+    if (ss) { filter.status = ss.dataset.showStatus; filter.q = ''; switchView('requests'); window.scrollTo(0, 0); return; }
+    const dm = e.target.closest('[data-del-money]');
+    if (dm) {
+      const entry = ledger.find((x) => x.id === dm.dataset.delMoney);
+      if (!entry || !await TFUI.confirm(dm, { text: `Delete ${entry.category} ${money(entry.amount)}?`, yes: 'Delete', danger: true })) return;
+      dm.disabled = true;
+      const { data: gone, error } = await TF.sb.from('money_entries').delete().eq('id', entry.id).select('id');
+      if (error || !gone || !gone.length) { dm.disabled = false; TFUI.toast(`Could not delete: ${error ? error.message : 'not allowed.'}`, { tone: 'error' }); return; }
+      ledger = ledger.filter((x) => x.id !== entry.id);
+      render();
+      TFUI.toast('Entry deleted.');
+      return;
+    }
+
     const stat = e.target.closest('[data-stat]');
     if (stat) { filter.status = stat.dataset.stat; render(); return; }
     if (e.target.closest('[data-back]')) { backToList(); return; }
     const pick = e.target.closest('[data-pick]');
     if (pick) { openProject(pick.dataset.pick); return; }
     const ex = e.target.closest('[data-export]');
-    if (ex && isSuper) { if (ex.dataset.export === 'payments') exportPayments(); else exportRequests(); return; }
+    if (ex) {
+      if (ex.dataset.export === 'payments') exportPayments();
+      else if (ex.dataset.export === 'month') exportMonth();
+      else exportRequests();
+      return;
+    }
     if (e.target.closest('[data-reload]')) { Object.keys(extras).forEach((k) => delete extras[k]); reload(); }
   });
 
@@ -976,6 +1145,12 @@
   });
 
   // Add the admin (superadmin only — the database refuses anyone else).
+  app.addEventListener('submit', (e) => {
+    if (e.target.id !== 'money-form') return;
+    e.preventDefault();
+    saveMoney(e.target);
+  });
+
   app.addEventListener('submit', async (e) => {
     if (e.target.id !== 'team-form') return;
     e.preventDefault();
