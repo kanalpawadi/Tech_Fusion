@@ -417,19 +417,6 @@ body.portal {
 .bell.ring { animation: bell-ring 1.1s ease 1; }
 @keyframes bell-ring { 10%, 30% { transform: rotate(-14deg); } 20%, 40% { transform: rotate(14deg); } 50% { transform: rotate(0); } }
 
-/* ── Dynamic message (top pill that grows into the message) ── */
-.island { position: fixed; top: 12px; left: 0; right: 0; margin: 0 auto; z-index: 100; display: flex; align-items: center; gap: 10px; interpolate-size: allow-keywords;
-  width: 46px; max-width: min(560px, calc(100vw - 24px)); min-height: 46px; padding: 7px; overflow: hidden;
-  background: #0b0b0b; color: #fff; border: 1px solid #2a2f3a; border-radius: 999px; box-shadow: 0 18px 50px rgba(0, 0, 0, .55);
-  opacity: 0; transform: scale(.5); transition: width .5s cubic-bezier(.2, .9, .3, 1.1), transform .4s cubic-bezier(.2, .9, .3, 1.3), opacity .25s, border-radius .4s; }
-.island.open { width: fit-content; opacity: 1; transform: none; border-radius: 22px; }
-.island-ic { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; font-weight: 700; background: #34d399; color: #062b1d; }
-.island.tone-error .island-ic { background: #ef4444; color: #fff; }
-.island.tone-warn .island-ic { background: #fb923c; color: #2b1300; }
-.island.tone-info .island-ic { background: var(--yellow); color: var(--black); }
-.island-text { font-size: .9rem; line-height: 1.35; min-width: 0; overflow-wrap: anywhere; }
-.island-act { flex-shrink: 0; background: var(--yellow); color: var(--black); border: 0; border-radius: 999px; padding: 8px 12px; font: 700 .8rem var(--font-body, inherit); text-decoration: none; cursor: pointer; white-space: nowrap; }
-.island-x { flex-shrink: 0; width: 30px; height: 30px; border: 0; background: none; color: var(--gray); font-size: 1.2rem; cursor: pointer; border-radius: 50%; }
 
 /* ── Update popups (bottom corner) ── */
 .notify-stack { position: fixed; right: 16px; bottom: 16px; z-index: 90; display: flex; flex-direction: column; gap: 10px; width: min(370px, calc(100vw - 24px)); }
@@ -469,8 +456,6 @@ body.portal {
 @media (max-width: 700px) { .split { width: 100%; } .split-btns button { min-height: 44px; } }
 
 /* ── Liquid tabs ── */
-.has-liquid { position: relative; isolation: isolate; }
-.liquid { position: absolute; z-index: -1; pointer-events: none; background: var(--yellow); border-radius: 999px; box-shadow: 0 6px 18px rgba(255, 210, 31, .25); transition: opacity .2s; }
 .auth-tabs.has-liquid button[aria-selected="true"], .chips.has-liquid .chip[aria-pressed="true"] { background: transparent; }
 .d-tabs.has-liquid .liquid { border-radius: 10px 10px 0 0; background: rgba(255, 210, 31, .12); box-shadow: inset 0 -2px 0 var(--yellow); }
 .d-tabs.has-liquid button[aria-selected="true"] { border-bottom-color: transparent; }
@@ -531,15 +516,8 @@ mark { background: var(--yellow); color: var(--black); border-radius: 3px; paddi
 @keyframes jelly { 30% { transform: scale(1.3, .8); } 50% { transform: scale(.85, 1.2); } 70% { transform: scale(1.08, .95); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .island, .notify, .split, .split-btns button, .react, .stars-pick.liquid-stars label, .spot, .bell.ring, .portal .btn-yellow { animation: none !important; transition: none !important; }
+  .notify, .split, .split-btns button, .react, .stars-pick.liquid-stars label, .spot, .bell.ring, .portal .btn-yellow { animation: none !important; transition: none !important; }
 }
-.island a.island-act, .island a.island-act:hover { color: var(--black); }
-.island { display: grid; grid-template-columns: 30px minmax(0, 1fr) 30px; row-gap: 8px; }
-.island-ic { grid-column: 1; grid-row: 1; }
-.island-text { grid-column: 2; grid-row: 1; }
-.island-x { grid-column: 3; grid-row: 1; }
-.island-act { grid-column: 2; grid-row: 2; justify-self: start; }
-.island:not(.open) .island-text, .island:not(.open) .island-act, .island:not(.open) .island-x { visibility: hidden; }
 
 /* Team members (register form + admin details) */
 .member-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; gap: 10px; align-items: end; margin-bottom: 4px; }

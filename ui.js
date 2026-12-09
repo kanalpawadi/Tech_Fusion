@@ -96,7 +96,7 @@
   }
 
   // ── Liquid tabs ──
-  const LISTS = '[role="tablist"], .chips';
+  const LISTS = '[role="tablist"], .chips, .filters';
   const lastBox = new Map(); // remembers where each kind of tab bar's blob was, so it can flow after a redraw
   const keyOf = (list) => list.id || [...list.classList].filter((c) => c !== 'has-liquid').join('.');
   function boxOf(el) { return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }; }
@@ -137,10 +137,22 @@
       { left: `${to.x}px`, width: `${to.w}px`, top: `${to.y}px`, height: `${to.h}px` },
     ], { duration: 520, easing: 'cubic-bezier(.3, .9, .3, 1.15)' });
   }
+  // Liquid stars (.lstars): fill when they scroll into view.
+  const starIO = 'IntersectionObserver' in window
+    ? new IntersectionObserver((entries) => entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); starIO.unobserve(e.target); } }), { threshold: 0.4 })
+    : null;
+  function watchStars() {
+    document.querySelectorAll('.lstars:not([data-watched])').forEach((el) => {
+      el.dataset.watched = '1';
+      if (starIO && !reduce) starIO.observe(el); else el.classList.add('in');
+    });
+  }
+
   let queued = false;
   function syncAll(animate = true) {
     queued = false;
     document.querySelectorAll(LISTS).forEach((l) => syncList(l, animate));
+    watchStars();
   }
   const queue = () => { if (!queued) { queued = true; requestAnimationFrame(() => syncAll(true)); } };
   new MutationObserver((muts) => {
@@ -148,6 +160,7 @@
     queue();
   }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-selected', 'aria-pressed', 'hidden'] });
   window.addEventListener('resize', () => syncAll(false));
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => syncAll(false)); else syncAll(false);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => syncAll(false));
 
   // ── Magnetic buttons (mouse only) ──
@@ -282,7 +295,10 @@
   //    tab comes back) compare this page's script versions with the live page; if they differ, offer Reload. ──
   const versions = (doc) => [...doc.querySelectorAll('script[src*="?v="], link[href*="?v="]')]
     .map((el) => el.getAttribute('src') || el.getAttribute('href')).filter((u) => !/^https?:/.test(u)).sort().join(' ');
-  const mine = versions(document);
+  // Read once the whole page is parsed (this script loads before the page's other scripts).
+  let mine = '';
+  const readMine = () => { mine = versions(document); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', readMine); else readMine();
   let lastCheck = 0;
   let told = false;
   async function checkVersion() {
@@ -303,5 +319,9 @@
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
   }
 
-  window.TFUI = { toast, hideToast: hide, confirm: confirmSplit, syncTabs: () => syncAll(false), notify, askChrome, chromeState, spotlight, bell };
+  // Stars as liquid-fill spans: TFUI.starsHtml(4) → 4 filled, 1 empty.
+  const starsHtml = (n, label = true) => `<span class="lstars"${label ? ` role="img" aria-label="${Number(n)} out of 5 stars"` : ''}>${[1, 2, 3, 4, 5].map((i) => `<span class="lstar ${i <= n ? 'on' : ''}" aria-hidden="true">★</span>`).join('')}</span>`;
+
+  window.TFUI = {
+    starsHtml, toast, hideToast: hide, confirm: confirmSplit, syncTabs: () => syncAll(false), notify, askChrome, chromeState, spotlight, bell };
 })();

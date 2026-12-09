@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=24">
+  <link rel="stylesheet" href="styles.css?v=25">
 </head>
 <body>
 
@@ -72,7 +72,7 @@
           <h1>Turning ideas into <span class="hl">reality.</span></h1>
           <p class="lead">Mini &amp; mega projects for B.Tech, diploma and industry — from Arduino and IoT to full-stack apps, Machine Learning, Deep Learning and Generative AI. Plus industrial training and internships in our own lab.</p>
           <div class="hero-cta">
-            <a href="https://wa.me/919689633915?text=Hi%20Tech%20Fusion%2C%20I%20want%20to%20enquire%20about%20a%20project." class="btn btn-yellow" target="_blank" rel="noopener">WhatsApp Us</a>
+            <a href="https://wa.me/919689633915?text=Hi%20Tech%20Fusion%2C%20I%20want%20to%20enquire%20about%20a%20project." class="btn btn-yellow magnetic" target="_blank" rel="noopener">WhatsApp Us</a>
             <a href="#services" class="btn btn-outline">Explore Services</a>
           </div>
           <ul class="hero-badges">
@@ -481,7 +481,7 @@
               </div>
             </div>
             <div class="prototype-cta-row">
-              <a href="#register" class="btn btn-yellow">Register Your Project Now</a>
+              <a href="#register" class="btn btn-yellow magnetic">Register Your Project Now</a>
               <a href="https://wa.me/919689633915?text=Hi%20Tech%20Fusion%2C%20I%20want%20to%20discuss%20a%20project%20idea." class="btn btn-outline" target="_blank" rel="noopener">Discuss on WhatsApp</a>
             </div>
           </div>
@@ -504,7 +504,7 @@
           <li>Internship / training certificate</li>
           <li>Fun day — RC cars, robots and challenges</li>
         </ul>
-        <a href="https://wa.me/919689633915?text=Hi%20Tech%20Fusion%2C%20I%20want%20details%20about%20training%20%2F%20internship." class="btn btn-yellow" target="_blank" rel="noopener">Ask about next batch</a>
+        <a href="https://wa.me/919689633915?text=Hi%20Tech%20Fusion%2C%20I%20want%20details%20about%20training%20%2F%20internship." class="btn btn-yellow magnetic" target="_blank" rel="noopener">Ask about next batch</a>
       </div>
       <div class="split-media">
         <img src="assets/instagram/ig-08.jpg" alt="Students working in the Tech Fusion lab during training" loading="lazy">
@@ -560,11 +560,11 @@
           <li><span>3</span><div><strong>Get your booking confirmation</strong><p>Booking ID right away, approval and quotation from our team within 24 hours.</p></div></li>
         </ol>
         <div class="reg-gate-actions" data-guest>
-          <a href="login.html?next=register" class="btn btn-yellow">Log in to register</a>
+          <a href="login.html?next=register" class="btn btn-yellow magnetic">Log in to register</a>
           <a href="login.html?mode=signup&amp;next=register" class="btn btn-outline">Create free account</a>
         </div>
         <div class="reg-gate-actions" data-member hidden>
-          <a href="dashboard.html?new=1" class="btn btn-yellow">Register your project</a>
+          <a href="dashboard.html?new=1" class="btn btn-yellow magnetic">Register your project</a>
           <a href="dashboard.html" class="btn btn-outline">My Projects</a>
         </div>
       </div>
@@ -574,7 +574,7 @@
   <!-- Review -->
   <section class="section section-yellow">
     <div class="container review">
-      <div class="stars" aria-label="5 out of 5 stars">★★★★★</div>
+      <div class="stars"><span class="lstars" role="img" aria-label="5 out of 5 stars"><span class="lstar on" aria-hidden="true">★</span><span class="lstar on" aria-hidden="true">★</span><span class="lstar on" aria-hidden="true">★</span><span class="lstar on" aria-hidden="true">★</span><span class="lstar on" aria-hidden="true">★</span></span></div>
       <blockquote>
         “The team is highly knowledgeable, supportive, and delivers quality work on time. They helped me with my Arduino/ESP32-based project and guided me at every step — from circuit design to final testing. Highly recommended!”
       </blockquote>
@@ -628,6 +628,13 @@
       <form class="enquiry" id="enquiry">
         <h3>Quick enquiry</h3>
         <p class="form-note">Sends your enquiry to us on WhatsApp.</p>
+        <div class="quick-dock" role="group" aria-label="Quick pick">
+          <button type="button" class="quick" data-quick="B.Tech / Diploma project" aria-pressed="false">🎓 Project</button>
+          <button type="button" class="quick" data-quick="Electronics / IoT project" aria-pressed="false">🔌 IoT</button>
+          <button type="button" class="quick" data-quick="Software / Web / App project" aria-pressed="false">💻 App</button>
+          <button type="button" class="quick" data-quick="ML / Deep Learning project" aria-pressed="false">🤖 AI / ML</button>
+          <button type="button" class="quick" data-quick="Training / Internship" aria-pressed="false">📚 Internship</button>
+        </div>
         <label>Your name
           <input type="text" name="name" required>
         </label>
@@ -646,7 +653,7 @@
         <label>Details
           <textarea name="msg" rows="3" placeholder="Branch, idea, deadline…"></textarea>
         </label>
-        <button type="submit" class="btn btn-yellow btn-block">Send on WhatsApp</button>
+        <button type="submit" class="btn btn-yellow btn-block magnetic">Send on WhatsApp</button>
       </form>
     </div>
     <div class="container">
@@ -681,8 +688,9 @@
   <script src="https://cdn.jsdelivr.net/npm/motion@11.11.13/dist/motion.js"></script>
   <script src="motion-effects.js?v=2"></script>
   <script src="fireworks.js?v=4"></script>
-  <script src="script.js?v=23"></script>
+  <script src="ui.js?v=4"></script>
+  <script src="script.js?v=24"></script>
   <script src="supabase-config.js?v=3"></script>
-  <script src="reviews.js?v=1"></script>
+  <script src="reviews.js?v=2"></script>
 </body>
 </html>

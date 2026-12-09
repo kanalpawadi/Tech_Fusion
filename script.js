@@ -45,8 +45,26 @@ document.getElementById('enquiry').addEventListener('submit', (e) => {
     `Name: ${f.name.value.trim()}\n` +
     `Looking for: ${f.type.value}\n` +
     (f.msg.value.trim() ? `Details: ${f.msg.value.trim()}` : '');
-  window.open(`https://wa.me/919689633915?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+  const url = `https://wa.me/919689633915?text=${encodeURIComponent(text)}`;
+  window.open(url, '_blank', 'noopener');
+  if (window.TFUI) {
+    window.TFUI.toast(`Thanks ${f.name.value.trim().split(/\s+/)[0]}! WhatsApp is opening with your message — just press Send.`, {
+      tone: 'ok', icon: '✓', ms: 7000, action: { label: 'Open WhatsApp', href: url },
+    });
+  }
 });
+
+// Quick picks on the enquiry form: one tap chooses what the visitor is looking for.
+const enquiryForm = document.getElementById('enquiry');
+const quickBtns = enquiryForm.querySelectorAll('[data-quick]');
+const syncQuick = () => quickBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.quick === enquiryForm.type.value)));
+quickBtns.forEach((b) => b.addEventListener('click', () => {
+  enquiryForm.type.value = b.dataset.quick;
+  syncQuick();
+  (enquiryForm.name.value.trim() ? enquiryForm.msg : enquiryForm.name).focus();
+}));
+enquiryForm.type.addEventListener('change', syncQuick);
+syncQuick();
 
 // Student account: "My Projects" in the menu and the register buttons when logged in.
 // Supabase keeps the session in localStorage under sb-<project>-auth-token, so this check

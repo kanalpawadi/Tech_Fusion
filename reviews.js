@@ -13,7 +13,7 @@
     if (!Array.isArray(rows) || !rows.length) return;
     list.innerHTML = rows.slice(0, 6).map((r) => `
       <figure class="sreview">
-        <div class="sreview-stars" aria-label="${Number(r.rating)} out of 5 stars">${'★'.repeat(r.rating)}<span>${'★'.repeat(5 - r.rating)}</span></div>
+        <div class="sreview-stars">${window.TFUI ? window.TFUI.starsHtml(Number(r.rating)) : `<span aria-label="${Number(r.rating)} out of 5 stars">${'★'.repeat(r.rating)}</span>`}</div>
         ${r.feedback ? `<blockquote>“${esc(r.feedback)}”</blockquote>` : ''}
         <figcaption><strong>${esc(r.first_name || 'Student')}</strong>${r.college ? ` · ${esc(r.college)}` : ''}<br><span>${esc(r.project_type || 'Project')} · ${when(r.created_at)}</span></figcaption>
       </figure>`).join('');
