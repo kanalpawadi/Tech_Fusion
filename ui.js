@@ -278,5 +278,30 @@
     };
   }
 
+  // ── New version check: a page left open in a tab keeps running old code. Every few minutes (and when the
+  //    tab comes back) compare this page's script versions with the live page; if they differ, offer Reload. ──
+  const versions = (doc) => [...doc.querySelectorAll('script[src*="?v="], link[href*="?v="]')]
+    .map((el) => el.getAttribute('src') || el.getAttribute('href')).filter((u) => !/^https?:/.test(u)).sort().join(' ');
+  const mine = versions(document);
+  let lastCheck = 0;
+  let told = false;
+  async function checkVersion() {
+    if (told || !mine || Date.now() - lastCheck < 60000) return;
+    lastCheck = Date.now();
+    try {
+      const res = await fetch(window.location.pathname, { cache: 'no-store' });
+      if (!res.ok) return;
+      const live = versions(new DOMParser().parseFromString(await res.text(), 'text/html'));
+      if (live && live !== mine) {
+        told = true;
+        toast('A new version of this page is ready.', { tone: 'info', icon: '↻', sticky: true, action: { label: 'Reload', onClick: () => window.location.reload() } });
+      }
+    } catch (err) { /* offline — try later */ }
+  }
+  if (/^https?:$/.test(window.location.protocol)) {
+    setInterval(() => { if (document.visibilityState === 'visible') checkVersion(); }, 5 * 60000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
+  }
+
   window.TFUI = { toast, hideToast: hide, confirm: confirmSplit, syncTabs: () => syncAll(false), notify, askChrome, chromeState, spotlight, bell };
 })();
