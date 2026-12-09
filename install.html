@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0b0b0b">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Tech Fusion">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <title>Get the App | Tech Fusion</title>
+  <meta name="description" content="Install the Tech Fusion app on your iPhone, Android phone or computer in a few taps — no App Store needed.">
+  <link rel="icon" href="favicon.ico">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=26">
+  <link rel="stylesheet" href="portal.css?v=20">
+</head>
+<body class="portal">
+  <header class="portal-nav">
+    <div class="container">
+      <a href="index.html" class="logo" aria-label="Tech Fusion home">
+        <span class="logo-small">Tech</span>
+        <span class="logo-big">FUSI<span class="logo-o">O</span>N</span>
+      </a>
+      <div class="portal-nav-right">
+        <a href="index.html" class="btn btn-ghost btn-sm">← Back to site</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="container install">
+      <div class="install-hero">
+        <img src="icons/icon-192.png" alt="" width="88" height="88" class="install-icon">
+        <div>
+          <h1>Get the Tech Fusion app</h1>
+          <p class="portal-sub">Put Tech Fusion on your home screen like any other app: your projects, payments, files and chat in one tap. Free, no App Store needed, takes 10 seconds.</p>
+        </div>
+      </div>
+
+      <p class="msg msg-ok" id="installed-note" hidden>✓ You're already using the app. Nothing more to do.</p>
+
+      <div class="portal-card install-now" id="install-now" hidden>
+        <h2>Install with one tap</h2>
+        <p>Your browser can install the app directly.</p>
+        <button type="button" class="btn btn-yellow" id="install-btn">📲 Install Tech Fusion</button>
+      </div>
+
+      <div class="auth-tabs install-tabs" role="tablist" aria-label="Your device">
+        <button type="button" role="tab" id="tab-iphone" aria-controls="panel-iphone" aria-selected="true">iPhone / iPad</button>
+        <button type="button" role="tab" id="tab-android" aria-controls="panel-android" aria-selected="false">Android</button>
+        <button type="button" role="tab" id="tab-computer" aria-controls="panel-computer" aria-selected="false">Computer</button>
+      </div>
+
+      <section class="portal-card install-panel" id="panel-iphone" role="tabpanel" aria-labelledby="tab-iphone">
+        <h2>iPhone or iPad</h2>
+        <p class="msg msg-error" id="inapp-note" hidden>You opened this inside another app (like Instagram or WhatsApp). Tap <strong>⋯</strong> or <strong>Share</strong> and choose <strong>Open in Safari</strong> first, then follow the steps below.</p>
+        <ol class="install-steps">
+          <li><span class="step-n">1</span><div><b>Open the website in Safari</b><small>Go to <strong id="site-url">tech-fusion.kanalpawadi.workers.dev</strong> in Safari. (On iOS 16.4 and later, Chrome and Edge work too.)</small></div></li>
+          <li><span class="step-n">2</span><div><b>Tap the Share button <span class="ios-ico" aria-label="Share icon">⬆︎</span></b><small>The square with an arrow pointing up — at the bottom of the screen on iPhone, top right on iPad.</small></div></li>
+          <li><span class="step-n">3</span><div><b>Tap “Add to Home Screen” <span class="ios-ico" aria-hidden="true">⊞</span></b><small>Scroll down the list if you don't see it. On newer iOS it may be under <strong>“View More”</strong>.</small></div></li>
+          <li><span class="step-n">4</span><div><b>Tap “Add”</b><small>Top right. The yellow <strong>TF</strong> icon appears on your home screen.</small></div></li>
+          <li><span class="step-n">5</span><div><b>Open it and log in once</b><small>Use your email and password. You stay logged in after that.</small></div></li>
+        </ol>
+        <p class="hint">Tip: if “Continue with Google” opens Safari and doesn't come back to the app, log in with your email and password inside the app instead — or set a password with “Forgot password?”.</p>
+      </section>
+
+      <section class="portal-card install-panel" id="panel-android" role="tabpanel" aria-labelledby="tab-android" hidden>
+        <h2>Android</h2>
+        <ol class="install-steps">
+          <li><span class="step-n">1</span><div><b>Open the website in Chrome</b><small>Go to <strong>tech-fusion.kanalpawadi.workers.dev</strong>. If you're inside Instagram or WhatsApp, tap <strong>⋮</strong> → <strong>Open in Chrome</strong>.</small></div></li>
+          <li><span class="step-n">2</span><div><b>Tap the menu <span class="ios-ico" aria-hidden="true">⋮</span></b><small>Top right of Chrome.</small></div></li>
+          <li><span class="step-n">3</span><div><b>Tap “Install app”</b><small>Some phones call it <strong>“Add to Home screen”</strong>.</small></div></li>
+          <li><span class="step-n">4</span><div><b>Tap “Install”</b><small>The <strong>TF</strong> icon appears with your other apps.</small></div></li>
+        </ol>
+        <p class="hint">Samsung Internet: tap <strong>☰</strong> → <strong>Add page to</strong> → <strong>Home screen</strong>.</p>
+      </section>
+
+      <section class="portal-card install-panel" id="panel-computer" role="tabpanel" aria-labelledby="tab-computer" hidden>
+        <h2>Windows, Mac or Chromebook</h2>
+        <ol class="install-steps">
+          <li><span class="step-n">1</span><div><b>Open the website in Chrome or Edge</b><small>Go to <strong>tech-fusion.kanalpawadi.workers.dev</strong>.</small></div></li>
+          <li><span class="step-n">2</span><div><b>Click the install icon in the address bar</b><small>A small screen with a down arrow, at the right end of the address bar. Or open the menu (<strong>⋮</strong> / <strong>…</strong>) → <strong>Cast, save and share</strong> → <strong>Install page as app</strong> (Chrome) or <strong>Apps</strong> → <strong>Install this site as an app</strong> (Edge).</small></div></li>
+          <li><span class="step-n">3</span><div><b>Click “Install”</b><small>Tech Fusion opens in its own window and appears in your Start menu or Dock.</small></div></li>
+        </ol>
+        <p class="hint">Safari on Mac (Sonoma or later): <strong>File</strong> → <strong>Add to Dock</strong>.</p>
+      </section>
+
+      <div class="portal-card install-why">
+        <h2>Why use the app?</h2>
+        <ul>
+          <li>Opens straight to Tech Fusion, full screen, without browser bars.</li>
+          <li>See your project's progress, payments, files and chat in one tap.</li>
+          <li>Always up to date — no updates to download. Uses almost no storage.</li>
+          <li>Same login and same data as the website.</li>
+        </ul>
+      </div>
+    </div>
+  </main>
+
+  <footer class="portal-footer">© Tech Fusion, Ichalkaranji · <a href="privacy.html">Privacy</a> · <a href="index.html#contact">Contact</a></footer>
+  <script src="ui.js?v=6"></script>
+  <script src="install.js?v=1"></script>
+</body>
+</html>

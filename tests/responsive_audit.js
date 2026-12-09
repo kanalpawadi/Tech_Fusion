@@ -58,6 +58,7 @@ export async function audit() {
   // 6. Tiny text
   for (const e of all.filter((e) => e.childNodes.length && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()))) {
     const fs = parseFloat(getComputedStyle(e).fontSize);
+    if (fs === 0 || e.closest('.tfi-seal')) continue; // hidden on purpose (step dots) or a decorative stamp
     if (fs < 12) add('text smaller than 12px', e, `${fs}px`);
   }
 

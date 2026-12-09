@@ -183,6 +183,14 @@
     window.addEventListener('blur', release);
   }
 
+  // Inside the installed app, "Get the app" links have nothing left to offer.
+  const inApp = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  if (inApp) {
+    const hideAppLinks = () => document.querySelectorAll('[data-app-link], a[href="install.html"]').forEach((a) => { a.hidden = true; });
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hideAppLinks); else hideAppLinks();
+    new MutationObserver(hideAppLinks).observe(document.documentElement, { childList: true, subtree: true });
+  }
+
   // ── Public pages: "Opening WhatsApp…" when a WhatsApp link is tapped (with a button in case the phone blocked it) ──
   document.addEventListener('click', (e) => {
     const a = e.target.closest && e.target.closest('a[href^="https://wa.me/"]');

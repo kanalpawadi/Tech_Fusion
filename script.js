@@ -181,7 +181,8 @@ document.querySelectorAll('.card-action[data-filter]').forEach((link) =>
 
 // Hide the floating WhatsApp button while a form's submit area is on screen
 const waFloat = document.querySelector('.wa-float');
-const submitButtons = document.querySelectorAll('#enquiry button[type="submit"]');
+// (the whole enquiry form counts, so the button never covers its quick picks or Send button on small phones)
+const submitButtons = document.querySelectorAll('#enquiry');
 function updateWaFloat() {
   const onScreen = [...submitButtons].some((btn) => {
     const r = btn.getBoundingClientRect();

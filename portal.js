@@ -504,7 +504,7 @@
   // Header user menu: fills [data-user-email] and wires [data-signout] buttons.
   // The website's own sections, so a logged-in student or admin can browse the whole site.
   const SITE_LINKS = [['index.html', 'Home'], ['index.html#services', 'Services'], ['index.html#projects', 'Projects'],
-    ['index.html#training', 'Training'], ['index.html#gallery', 'Gallery'], ['index.html#contact', 'Contact']];
+    ['index.html#training', 'Training'], ['index.html#gallery', 'Gallery'], ['index.html#contact', 'Contact'], ['install.html', '📱 Get the app']];
   function siteMenu() {
     const right = document.querySelector('.portal-nav .portal-nav-right');
     if (!right || document.querySelector('.site-links')) return;
