@@ -311,7 +311,8 @@
       <dl class="kv">
         <dt>Student</dt><dd>${esc(r.student_name)}<br><small>${esc(r.phone)} · ${esc(r.email)}</small></dd>
         <dt>College</dt><dd>${esc(r.college)}${r.branch ? ` · ${esc(r.branch)}` : ''}</dd>
-        ${TF.teamOf(r).length ? `<dt>Team</dt><dd><ul class="member-list">${TF.teamOf(r).map((m) => `<li>${esc(m.name)}${m.phone ? ` · <a href="tel:${esc(m.phone)}">${esc(m.phone)}</a>${TF.waNumber(m.phone) ? ` · <a href="https://wa.me/${TF.waNumber(m.phone)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}` : ''}</li>`).join('')}</ul></dd>` : ''}
+        ${r.refund_ack_at ? `<dt>Refund note</dt><dd>Accepted ${esc(new Date(r.refund_ack_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}</dd>` : ''}
+        ${TF.teamOf(r).length ? `<dt>${r.group_size ? `Group of ${Number(r.group_size)}` : 'Team'}</dt><dd><ul class="member-list">${TF.teamOf(r).map((m) => `<li>${esc(m.name)}${m.phone ? ` · <a href="tel:${esc(m.phone)}">${esc(m.phone)}</a>${TF.waNumber(m.phone) ? ` · <a href="https://wa.me/${TF.waNumber(m.phone)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}` : ''}</li>`).join('')}</ul></dd>` : ''}
         <dt>Project</dt><dd>${esc(r.project_type)}${r.domain ? ` · ${esc(r.domain)}` : ''}${r.budget ? ` · budget ${esc(r.budget)}` : ''}</dd>
         <dt>Deadline</dt><dd>${r.deadline ? fmtDate(r.deadline) : 'Not given'}${dueTag(r)}</dd>
         <dt>Registered</dt><dd>${fmtDate(r.created_at)}</dd>

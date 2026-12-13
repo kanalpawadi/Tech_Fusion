@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css?v=26">
-  <link rel="stylesheet" href="portal.css?v=20">
+  <link rel="stylesheet" href="portal.css?v=22">
 </head>
 <body class="portal">
   <header class="portal-nav">
@@ -121,10 +121,21 @@
             <input type="text" name="branch" maxlength="80" placeholder="e.g. B.Tech E&amp;TC, final year">
           </label>
         </div>
-        <h3 style="margin:8px 0 4px">Team members <span class="hint" style="display:inline;font-weight:400">(required)</span></h3>
-        <p class="hint" style="margin:0 0 12px">Add at least one teammate's name and WhatsApp number (up to 4).</p>
+        <h3 style="margin:8px 0 4px" id="group-h">Your group <span class="hint" style="display:inline;font-weight:400">(required)</span></h3>
+        <p class="hint" style="margin:0 0 10px">How many members are in your group, <strong>including you</strong>?</p>
+        <div class="chips group-pick" role="group" aria-labelledby="group-h">
+          <button type="button" class="chip" data-group="2" aria-pressed="false">2 members</button>
+          <button type="button" class="chip" data-group="3" aria-pressed="false">3 members</button>
+          <button type="button" class="chip" data-group="4" aria-pressed="false">4 members</button>
+          <button type="button" class="chip" data-group="5" aria-pressed="false">5 members</button>
+        </div>
+        <p class="hint group-hint" data-group-hint>Choose the number first. Then add the name and WhatsApp number of every other member.</p>
         <div class="member-rows" data-members></div>
-        <button type="button" class="btn btn-ghost btn-sm" data-add-member style="margin-bottom:16px">+ Add team member</button>
+        <div class="refund-note" role="note">
+          <p class="refund-title">⚠️ Payments are non-refundable once work on your project has started.</p>
+          <p class="refund-sub">You pay only after you see and confirm the quotation. Please make sure your group agrees before you confirm.</p>
+          <label class="check"><input type="checkbox" name="refund_ack"> I have read this and agree.</label>
+        </div>
         <button type="submit" class="btn btn-yellow btn-block">Register &amp; get booking confirmation</button>
       </form>
     </div>
@@ -152,8 +163,8 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
   <script src="supabase-config.js?v=3"></script>
   <script src="ui.js?v=6"></script>
-  <script src="portal.js?v=12"></script>
-  <script src="invoice.js?v=13"></script>
-  <script src="dashboard.js?v=12"></script>
+  <script src="portal.js?v=13"></script>
+  <script src="invoice.js?v=14"></script>
+  <script src="dashboard.js?v=13"></script>
 </body>
 </html>

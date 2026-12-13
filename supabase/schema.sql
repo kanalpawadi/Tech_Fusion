@@ -924,3 +924,52 @@ grant execute on function public.my_role(), public.is_admin(), public.is_superad
   to authenticated;
 -- Functions added later are not callable by logged-out visitors either.
 alter default privileges in schema public revoke execute on functions from public, anon;
+
+-- ─────────────────────────────────────────────────────────────
+-- 16. Group projects: the student says how many are in the group (2–5, including themselves),
+--     must give every other member's name and WhatsApp number, and must accept the refund note.
+--     Older projects (registered before this rule) are not touched.
+alter table public.project_requests add column if not exists group_size int;
+alter table public.project_requests drop constraint if exists project_requests_group_size_check;
+alter table public.project_requests add constraint project_requests_group_size_check
+  check (group_size is null or group_size between 2 and 5);
+alter table public.project_requests add column if not exists refund_ack_at timestamptz;
+
+create or replace function public.check_new_request()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+declare
+  phones text[];
+begin
+  if public.is_admin() then return new; end if;
+  if new.group_size is null then
+    raise exception 'Please choose how many members are in your group.';
+  end if;
+  if jsonb_array_length(new.team_members) <> new.group_size - 1 then
+    raise exception 'Please add the name and WhatsApp number of all % other members of your group.', new.group_size - 1;
+  end if;
+  select array_agg(regexp_replace(m->>'phone', '\D', '', 'g')) into phones
+    from jsonb_array_elements(new.team_members) m;
+  if exists (select 1 from jsonb_array_elements(new.team_members) m
+             where char_length(btrim(coalesce(m->>'name', ''))) < 2
+                or char_length(regexp_replace(coalesce(m->>'phone', ''), '\D', '', 'g')) < 10) then
+    raise exception 'Every group member needs a name and a 10-digit WhatsApp number.';
+  end if;
+  if (select count(distinct right(p, 10)) from unnest(phones) p) <> array_length(phones, 1) then
+    raise exception 'Each group member needs a different WhatsApp number.';
+  end if;
+  if right(regexp_replace(coalesce(new.phone, ''), '\D', '', 'g'), 10) = any (select right(p, 10) from unnest(phones) p) then
+    raise exception 'A group member can''t use your own WhatsApp number.';
+  end if;
+  if new.refund_ack_at is null then
+    raise exception 'Please accept the payment note (non-refundable once work has started).';
+  end if;
+  new.refund_ack_at := now();  -- the time is the server's, not the browser's
+  return new;
+end;
+$$;
+revoke execute on function public.check_new_request() from public, anon;
+drop trigger if exists project_requests_rules on public.project_requests;
+create trigger project_requests_rules before insert on public.project_requests
+  for each row execute function public.check_new_request();

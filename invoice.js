@@ -250,7 +250,7 @@
         </div>`}
 
         <div class="tfi-sign">
-          <p class="tfi-terms">Quote <b>${esc(b.id)}</b> in every message and payment. Computer-generated — no signature needed.</p>
+          <p class="tfi-terms">Quote <b>${esc(b.id)}</b> in every message and payment. <b>Payments are non-refundable once work on the project has started.</b> Computer-generated — no signature needed.</p>
           <div class="tfi-stamp">
             ${sealSvg(`seal-${String(b.id).replace(/[^\w-]/g, '')}`)}
             <b>Tech Fusion, Ichalkaranji</b>

@@ -11,6 +11,8 @@
 
   const BUSINESS_EMAIL = 'techfusionteamwork@gmail.com';
   const WHATSAPP = '919689633915';
+  // Shown at registration, on the quotation / payment box and on documents.
+  const REFUND_NOTE = 'Payments are non-refundable once work on your project has started.';
   const WEB3FORMS_KEY = '52d1851d-042a-42e7-a43d-a26cedfd09fe';
 
   // The project journey, in order (rejected / cancelled are end states outside it).
@@ -544,7 +546,7 @@
     totals, compressImage, validVideoUrl, loadMedia, addPhoto, addVideo, removeMedia, mediaHtml, wireMedia,
     loadChat, sendChat, markChatRead, unreadCounts, watchChat, chatHtml, updateChatLog, wireChat,
     loadFiles, uploadFile, downloadFile, removeFile, filesListHtml, fileSize, FILE_MAX,
-    sb, ready, STATUSES, STATUS_LABEL, BUSINESS_EMAIL, WHATSAPP,
+    sb, ready, STATUSES, STATUS_LABEL, BUSINESS_EMAIL, WHATSAPP, REFUND_NOTE,
     esc, fmtDate, money, pageUrl, go, whatsappLink, waNumber, authMessage,
     getUser, requireUser, isAdmin, myRole, signOut, notConfigured, sendMail, wireHeader,
   };

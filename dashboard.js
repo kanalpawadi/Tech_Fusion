@@ -175,6 +175,7 @@
         </dl>
         ${pays.length ? `<ul class="pay-list">${pays.map((p) => `
           <li><span>${fmtDate(p.paid_on)} · ${esc(p.method)}${p.reference ? ` · ${esc(p.reference)}` : ''}</span><strong>${money(p.amount)}</strong></li>`).join('')}</ul>` : ''}
+        ${t.price !== null && t.balance > 0 ? `<p class="refund-line">⚠️ ${esc(TF.REFUND_NOTE)}</p>` : ''}
         ${r.status === 'quoted' ? `<div class="req-actions"><a class="btn btn-yellow btn-sm" href="${TF.whatsappLink(`Hi Tech Fusion, I want to confirm my project ${r.ref} — ${r.project_title} at ${money(t.price)}.`)}" target="_blank" rel="noopener">Confirm on WhatsApp</a></div>` : ''}
         ${upiHtml(r, t)}
       </div>`;
@@ -326,7 +327,7 @@
           ${r.domain ? `<span>${esc(r.domain)}</span>` : ''}
           <span>Registered ${fmtDate(r.created_at)}</span>
           ${r.deadline ? `<span>Deadline ${fmtDate(r.deadline)}</span>` : ''}
-          ${TF.teamOf(r).length ? `<span>👥 Team: ${TF.teamOf(r).map((m) => esc(m.name)).join(', ')}</span>` : ''}
+          ${TF.teamOf(r).length ? `<span>👥 ${r.group_size ? `Group of ${Number(r.group_size)}` : 'Team'}: ${TF.teamOf(r).map((m) => esc(m.name)).join(', ')}</span>` : ''}
         </div>
         ${moneyHtml(r)}
         ${filesHtml(r)}
@@ -605,58 +606,58 @@
   };
   form.photos.addEventListener('change', showPhotoCount);
 
-  // Team members: rows of name + phone, at least 1 (required), up to 4.
+  // Group: the student picks the group size (2–5, including themselves), then gives the name and
+  // WhatsApp number of every other member. All rows are required; the database checks the same rules.
   const memberBox = form.querySelector('[data-members]');
-  const addMemberBtn = form.querySelector('[data-add-member]');
-  const MAX_MEMBERS = 4;
-  function syncMemberBtn() {
-    const n = memberBox.children.length;
-    addMemberBtn.hidden = n >= MAX_MEMBERS;
-    addMemberBtn.textContent = n ? '+ Add another member' : '+ Add team member';
-    // The last row can't be removed: at least one team member is required.
-    memberBox.querySelectorAll('[data-remove-member]').forEach((x) => { x.hidden = n <= 1; });
-  }
-  function addMember(focus = true) {
-    if (memberBox.children.length >= MAX_MEMBERS) return;
-    const n = memberBox.children.length + 1;
+  const groupBtns = [...form.querySelectorAll('[data-group]')];
+  const groupHint = form.querySelector('[data-group-hint]');
+  let groupSize = 0;
+  function memberRow(i) {
     const row = document.createElement('div');
     row.className = 'member-row';
     row.innerHTML = `
-      <label><span data-m-label>Member ${n} name</span>
+      <label>Member ${i + 2} name *
         <input type="text" data-m="name" maxlength="80" autocomplete="off" required>
       </label>
-      <label>Phone / WhatsApp
+      <label>Member ${i + 2} WhatsApp *
         <input type="tel" data-m="phone" inputmode="tel" maxlength="15" placeholder="10-digit mobile" autocomplete="off" required>
-      </label>
-      <button type="button" class="member-x" data-remove-member aria-label="Remove member ${n}">✕</button>`;
-    memberBox.appendChild(row);
-    syncMemberBtn();
-    if (focus) row.querySelector('input').focus();
+      </label>`;
+    return row;
   }
-  addMemberBtn.addEventListener('click', () => addMember());
-  addMember(false);
-  memberBox.addEventListener('click', (e) => {
-    const x = e.target.closest('[data-remove-member]');
-    if (!x || memberBox.children.length <= 1) return;
-    x.closest('.member-row').remove();
-    [...memberBox.children].forEach((row, i) => {
-      row.querySelector('[data-m-label]').textContent = `Member ${i + 1} name`;
-      row.querySelector('[data-remove-member]').setAttribute('aria-label', `Remove member ${i + 1}`);
-    });
-    syncMemberBtn();
-  });
-  function readMembers() {
+  function setGroup(n, focus = false) {
+    // Keep whatever was already typed when the number changes.
+    const typed = [...memberBox.children].map((r) => [r.querySelector('[data-m="name"]').value, r.querySelector('[data-m="phone"]').value]);
+    groupSize = n;
+    groupBtns.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.group) === n)));
+    memberBox.innerHTML = '';
+    for (let i = 0; i < Math.max(0, n - 1); i += 1) {
+      const row = memberRow(i);
+      if (typed[i]) { row.querySelector('[data-m="name"]').value = typed[i][0]; row.querySelector('[data-m="phone"]').value = typed[i][1]; }
+      memberBox.appendChild(row);
+    }
+    groupHint.textContent = n
+      ? `You are member 1. Add the other ${n - 1} member${n > 2 ? 's' : ''} below — all are required.`
+      : 'Choose the number first. Then add the name and WhatsApp number of every other member.';
+    if (focus) { const empty = [...memberBox.querySelectorAll('input')].find((x) => !x.value); if (empty) empty.focus(); }
+  }
+  groupBtns.forEach((b) => b.addEventListener('click', () => setGroup(Number(b.dataset.group), true)));
+  const last10 = (p) => String(p || '').replace(/\D/g, '').slice(-10);
+  function readMembers(ownPhone) {
+    if (!groupSize) return { error: 'Please choose how many members are in your group (including you).', field: groupBtns[0] };
     const list = [];
-    for (const row of memberBox.children) {
+    const seen = new Set();
+    for (const [i, row] of [...memberBox.children].entries()) {
       const name = row.querySelector('[data-m="name"]');
       const phone = row.querySelector('[data-m="phone"]');
       const nm = name.value.trim();
       const ph = phone.value.replace(/[^\d+]/g, '');
-      if (nm.length < 2) return { error: memberBox.children.length > 1 ? "Please enter the team member's name (or remove the row)." : "Please enter at least one team member's name.", field: name };
-      if (ph.replace(/\D/g, '').length < 10) return { error: `Please enter a 10-digit mobile number for ${nm}.`, field: phone };
+      if (nm.length < 2) return { error: `Please enter member ${i + 2}'s name.`, field: name };
+      if (ph.replace(/\D/g, '').length < 10) return { error: `Please enter a 10-digit WhatsApp number for ${nm}.`, field: phone };
+      if (last10(ph) === last10(ownPhone)) return { error: `${nm} can't use your own WhatsApp number — please enter their number.`, field: phone };
+      if (seen.has(last10(ph))) return { error: `Each member needs a different WhatsApp number (${nm}'s is repeated).`, field: phone };
+      seen.add(last10(ph));
       list.push({ name: nm, phone: ph });
     }
-    if (!list.length) { addMember(false); return { error: "Please add at least one team member's name and WhatsApp number.", field: memberBox.querySelector('input') }; }
     return { list };
   }
 
@@ -776,8 +777,9 @@
     const photos = [...form.photos.files];
     if (photos.length > 10) return fail(form.photos, 'Please choose up to 10 photos.');
     if (photos.some((f) => !/^image\//.test(f.type))) return fail(form.photos, 'Photos must be JPG, PNG or WebP images.');
-    const team = readMembers();
+    const team = readMembers(phone);
     if (team.error) return fail(team.field, team.error);
+    if (!form.refund_ack.checked) return fail(form.refund_ack, 'Please read the payment note and tick “I have read this and agree”.');
 
     const row = {
       student_name: v('student_name'),
@@ -792,17 +794,25 @@
       deadline: v('deadline') || null,
       budget: v('budget') || null,
     };
-    if (team.list.length) row.team_members = team.list;
+    row.group_size = groupSize;
+    row.team_members = team.list;
+    row.refund_ack_at = new Date().toISOString(); // the database replaces this with its own time
 
     const btn = form.querySelector('[type="submit"]');
     btn.disabled = true; btn.textContent = 'Registering…';
     let { data, error } = await TF.sb.from('project_requests').insert(row).select().single();
-    if (error && row.team_members && /team_members/.test(error.message || '')) {
-      // The database has no team column yet: keep the team in the description instead.
-      const teamText = `\n\nTeam: ${team.list.map((m) => `${m.name} (${m.phone})`).join(', ')}`;
-      delete row.team_members;
-      row.description = (row.description + teamText).slice(0, 2000);
+    if (error && /group_size|refund_ack_at|team_members/.test(error.message || '')) {
+      // The database doesn't have the group columns yet (SQL not run): keep the details in the description instead.
+      const extra = `\n\nGroup of ${groupSize}: ${row.student_name} (${row.phone}), ${team.list.map((m) => `${m.name} (${m.phone})`).join(', ')}`
+        + `\nAccepted: ${TF.REFUND_NOTE}`;
+      delete row.group_size; delete row.refund_ack_at;
+      if (/team_members/.test(error.message || '')) delete row.team_members;
+      row.description = (row.description + extra).slice(0, 2000);
       ({ data, error } = await TF.sb.from('project_requests').insert(row).select().single());
+      if (error && row.team_members && /team_members/.test(error.message || '')) {
+        delete row.team_members;
+        ({ data, error } = await TF.sb.from('project_requests').insert(row).select().single());
+      }
     }
     if (error) { btn.disabled = false; btn.textContent = submitLabel; return fail(null, `Could not register your project: ${error.message}`); }
 
@@ -839,13 +849,15 @@
       subject: `New project ${data.ref} — ${data.project_title} (waiting for approval)`,
       toEmail: user.email,
       toName: row.student_name,
-      reply: `Hi ${row.student_name},\n\nThank you for registering your project "${data.project_title}" with Tech Fusion.\n\nBooking ID: ${data.ref}\nStatus: Waiting for approval\n\nYour booking confirmation: ${link}\n(Log in with this email to open it.)\n\nOur team will review and approve your project, usually within 24 hours. You will then get your price quotation in My Projects.\n\n— Team Tech Fusion, Ichalkaranji\nWhatsApp: +91 96896 33915`,
+      reply: `Hi ${row.student_name},\n\nThank you for registering your project "${data.project_title}" with Tech Fusion.\n\nBooking ID: ${data.ref}\nStatus: Waiting for approval\n\nYour booking confirmation: ${link}\n(Log in with this email to open it.)\n\nOur team will review and approve your project, usually within 24 hours. You will then get your price quotation in My Projects.\n\nPlease note: ${TF.REFUND_NOTE}\n\n— Team Tech Fusion, Ichalkaranji\nWhatsApp: +91 96896 33915`,
       fields: {
         'Request ID': data.ref,
         Phone: row.phone,
         College: row.college,
         Branch: row.branch || '-',
-        'Team members': team.list.length ? team.list.map((m) => `${m.name} (${m.phone})`).join(', ') : '-',
+        'Group size': `${groupSize} (including ${row.student_name})`,
+        'Other members': team.list.map((m) => `${m.name} (${m.phone})`).join(', '),
+        'Payment note': 'Accepted at registration: ' + TF.REFUND_NOTE,
         Project: row.project_title,
         Type: row.project_type,
         Domain: row.domain || '-',
@@ -861,7 +873,7 @@
 
     form.reset();
     memberBox.innerHTML = '';
-    addMember(false);
+    setGroup(0);
     count.textContent = '0';
     showPhotoCount();
     closeNew();
