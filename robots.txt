@@ -1,0 +1,5 @@
+# Private pages (login, dashboard, admin, invoice) carry their own "noindex", so nothing is blocked here.
+User-agent: *
+Allow: /
+
+Sitemap: https://tech-fusion.kanalpawadi.workers.dev/sitemap.xml

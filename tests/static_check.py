@@ -213,6 +213,14 @@ check("headers: Content-Security-Policy without unsafe-inline scripts", "Content
 check("headers: HSTS and Permissions-Policy", "Strict-Transport-Security" in _hdr and "Permissions-Policy" in _hdr)
 check("SQL: logged-out visitors can call only public_reviews()", "revoke execute on function %s from public, anon" in SQL)
 
+# Google: every page in the sitemap exists, is indexable and names itself as the canonical address
+_map = (ROOT / "sitemap.xml").read_text(encoding="utf-8")
+for _u in _re.findall(r"<loc>([^<]+)</loc>", _map):
+    _p = _u.split(".workers.dev/")[-1]
+    _h = (ROOT / f"{_p or 'index'}.html").read_text(encoding="utf-8")
+    check(f"sitemap /{_p}: canonical and indexable", f'rel="canonical" href="{_u}"' in _h and 'content="noindex' not in _h)
+check("robots.txt points to the sitemap", "/sitemap.xml" in (ROOT / "robots.txt").read_text(encoding="utf-8"))
+
 passed = sum(ok for _, ok, _ in results)
 for name, ok, detail in results:
     print(f"{'PASS' if ok else 'FAIL'}  {name}" + ("" if ok else f"  -> {detail}"))
