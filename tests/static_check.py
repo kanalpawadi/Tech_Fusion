@@ -167,7 +167,18 @@ check("build copies reviews.js", "reviews.js" in (ROOT / "build.sh").read_text(e
 check("chat on My Projects and in admin panel", "TF.chatHtml(" in (ROOT / "dashboard.js").read_text(encoding="utf-8") and "TF.chatHtml(" in ADMINJS)
 check("chat escapes messages", "esc(m.body)" in PORTAL)
 
+check("documents: PPT / PDF upload in the register form, below the photos", 'name="docs"' in (ROOT / "dashboard.html").read_text(encoding="utf-8").split('name="photos"')[-1])
+check("documents: database accepts only PPT / PDF, up to 5", "kind = 'document'" in SQL and "(pdf|ppt|pptx)$" in SQL and "when 'document' then 5" in SQL)
+check("documents: file content checked, not just the name", "docProblem" in PORTAL and "%PDF" in PORTAL)
+
 check("login: an expired token is renewed and the request sent again", "global: { fetch: fetchWithRenew }" in PORTAL and "sb.auth.refreshSession()" in PORTAL)
+
+PUSHFN = (ROOT / "supabase" / "functions" / "push" / "index.ts").read_text(encoding="utf-8")
+check("notifications: pages load push.js after portal.js", all(0 < (ROOT / f).read_text(encoding="utf-8").find('src="portal.js') < (ROOT / f).read_text(encoding="utf-8").find('src="push.js') for f in ["admin.html", "dashboard.html"]))
+check("notifications: build copies push.js and sw.js, CSP allows the worker", all(w in (ROOT / "build.sh").read_text(encoding="utf-8") for w in ["push.js", "sw.js"]) and "worker-src 'self'" in (ROOT / "_headers").read_text(encoding="utf-8"))
+check("notifications: device addresses and our key are closed to the website", "revoke all on public.push_config, public.push_subscriptions, public.push_broadcasts from anon, authenticated" in SQL)
+check("notifications: only admins can send", "role !== 'admin' && role !== 'superadmin'" in PUSHFN)
+check("notifications: logging out removes the device", "TFPush.forget()" in PORTAL)
 
 # 10c. Projects section
 cards = re.findall(r'<article class="project" data-cat="([^"]+)"', HTML)

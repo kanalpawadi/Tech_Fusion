@@ -103,7 +103,18 @@ insert into public.admins (email, role) values ('kanalpawadi@gmail.com', 'supera
 **Already ran an older `schema.sql`?** Run the new one again — it is safe to re-run. It adds the roles, payments,
 photos and video links, reviews, history and chat, and moves old statuses to the new ones
 (*under review* → *approved*, *delivered* → *completed*). It also creates the private storage bucket
-`project-media` for photos (check it under **Storage**; photos are only visible to that student and admins).
+`project-media` for photos and PPT / PDF files (check it under **Storage**; they are only visible to that student and admins).
+
+### Phone notifications
+
+Students turn them on in **My Projects**; admins send from **Admin panel → Notify**. Two parts must be in Supabase:
+1. Section 18 of `schema.sql`.
+2. The function `push`. From the project folder, after `npx supabase login`:
+   ```
+   npx supabase functions deploy push --remote=vlnirzswxstxujqaaksr --use-api --no-verify-jwt
+   ```
+No keys to copy: the function makes its own on first use and keeps them in `push_config`. Never delete that row —
+every phone would have to turn notifications on again. Test the function with `node tests/push_function_test.mjs`.
 
 ## 2. Turn on "Continue with Google"
 
@@ -170,7 +181,7 @@ Once the Cloudflare site works, you can delete the Netlify site (Netlify dashboa
 
 - Hosting: Cloudflare Pages serves the same plain HTML files (no server code).
 - Accounts and data: Supabase (Auth + Postgres). Tables: `profiles`, `project_requests`, `payments`, `project_media`, `reviews`, `request_events`, `chat_messages`, `admins`;
-  photos in the private storage bucket `project-media`.
+  photos and students' PPT / PDF files in the private storage bucket `project-media`.
 - Security: Row Level Security in `schema.sql` — a student sees only their own requests and can only create
   requests or cancel them while waiting; prices, payments, status and messages can be changed only by admins.
   Only a superadmin can delete a request.

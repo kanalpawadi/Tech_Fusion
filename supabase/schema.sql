@@ -973,3 +973,150 @@ revoke execute on function public.check_new_request() from public, anon;
 drop trigger if exists project_requests_rules on public.project_requests;
 create trigger project_requests_rules before insert on public.project_requests
   for each row execute function public.check_new_request();
+
+-- ─────────────────────────────────────────────────────────────
+-- 17. PPT / PDF files from the student (synopsis, reference paper, slides), added while registering
+--     or later in My Projects. They are kept with the photos: same table, same private bucket, same rules
+--     (only that project's student and the admins can open them). Up to 5 files per project, 20 MB each.
+alter table public.project_media add column if not exists name text;
+alter table public.project_media add column if not exists size_bytes bigint;
+
+-- Replace the old checks, which allowed only photos and videos.
+do $$
+declare c record;
+begin
+  for c in
+    select conname from pg_constraint
+    where conrelid = 'public.project_media'::regclass and contype = 'c'
+      and pg_get_constraintdef(oid) like '%kind%'
+  loop
+    execute format('alter table public.project_media drop constraint %I', c.conname);
+  end loop;
+end;
+$$;
+alter table public.project_media add constraint project_media_kind_rules check (
+  (kind = 'video' and url is not null and url ~ '^https://' and path is null)
+  or (kind = 'photo' and path is not null and url is null)
+  or (kind = 'document' and path is not null and url is null
+      and path ~ '\.(pdf|ppt|pptx)$'
+      and name is not null and char_length(name) between 1 and 200
+      and size_bytes is not null and size_bytes between 1 and 20971520)
+);
+
+create or replace function public.guard_project_media()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+declare
+  max_items int := case new.kind when 'document' then 5 else 10 end;
+begin
+  new.added_by := auth.uid();
+  new.created_at := now();
+  if (select status from public.project_requests where id = new.request_id) in ('rejected', 'cancelled') then
+    raise exception 'This project is closed.';
+  end if;
+  if (select count(*) from public.project_media m where m.request_id = new.request_id and m.kind = new.kind) >= max_items then
+    raise exception 'You can add up to % % per project.', max_items,
+      case new.kind when 'photo' then 'photos' when 'document' then 'PPT / PDF files' else 'video links' end;
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.log_media_event()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  perform public.log_event(new.request_id, case new.kind
+    when 'photo' then 'Added a photo'
+    when 'document' then 'Added a file: ' || new.name
+    else 'Added a video link' end);
+  return new;
+end;
+$$;
+revoke execute on function public.guard_project_media(), public.log_media_event() from public, anon;
+
+update storage.buckets set public = false, file_size_limit = 20971520,
+  allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/vnd.ms-powerpoint',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation']
+where id = 'project-media';
+
+-- ─────────────────────────────────────────────────────────────
+-- 18. Phone / computer notifications (Web Push). Sent by the Supabase function "push" (supabase/functions/push).
+--     • push_config: our key pair. Only the function can read it.
+--     • push_subscriptions: one row per device that turned notifications on. Students and admins can't read it;
+--       they add or remove only their own device through the two functions below.
+--     • push_broadcasts: what was sent to everyone. Admins can read it; only the function writes it.
+create table if not exists public.push_config (
+  id          int primary key default 1 check (id = 1),
+  public_key  text not null,
+  private_jwk jsonb not null,
+  created_at  timestamptz not null default now()
+);
+create table if not exists public.push_subscriptions (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  endpoint   text not null unique check (endpoint ~ '^https://' and char_length(endpoint) <= 1000),
+  p256dh     text not null check (char_length(p256dh) between 80 and 100),
+  auth       text not null check (char_length(auth) between 20 and 40),
+  device     text check (char_length(device) <= 40),
+  created_at timestamptz not null default now()
+);
+create index if not exists push_subscriptions_user_idx on public.push_subscriptions (user_id, created_at);
+create table if not exists public.push_broadcasts (
+  id        uuid primary key default gen_random_uuid(),
+  title     text not null check (char_length(title) between 3 and 60),
+  body      text not null check (char_length(body) between 3 and 180),
+  url       text not null default '/',
+  sent_by   text,
+  sent_at   timestamptz not null default now(),
+  devices   int not null default 0,
+  delivered int,
+  people    int
+);
+alter table public.push_config enable row level security;
+alter table public.push_subscriptions enable row level security;
+alter table public.push_broadcasts enable row level security;
+revoke all on public.push_config, public.push_subscriptions, public.push_broadcasts from anon, authenticated;
+grant all on public.push_config, public.push_subscriptions, public.push_broadcasts to service_role;
+grant select on public.push_broadcasts to authenticated;
+drop policy if exists "broadcasts: admins read" on public.push_broadcasts;
+create policy "broadcasts: admins read" on public.push_broadcasts for select to authenticated using (public.is_admin());
+
+-- Saves this device for the logged-in user. If someone else used the same device before, it moves to the new user.
+create or replace function public.save_push_subscription(p_endpoint text, p_p256dh text, p_auth text, p_device text default null)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if auth.uid() is null then raise exception 'Please log in first.'; end if;
+  insert into public.push_subscriptions (user_id, endpoint, p256dh, auth, device)
+    values (auth.uid(), p_endpoint, p_p256dh, p_auth, left(p_device, 40))
+  on conflict (endpoint) do update
+    set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, device = excluded.device, created_at = now();
+  -- At most 10 devices each: the oldest ones go.
+  delete from public.push_subscriptions where id in (
+    select s.id from public.push_subscriptions s where s.user_id = auth.uid() order by s.created_at desc offset 10);
+end;
+$$;
+
+create or replace function public.remove_push_subscription(p_endpoint text)
+returns void
+language sql security definer set search_path = public
+as $$
+  delete from public.push_subscriptions where endpoint = p_endpoint and user_id = auth.uid();
+$$;
+
+-- How many people and devices a message to everyone would reach (admins only).
+create or replace function public.push_audience()
+returns table (people bigint, devices bigint)
+language plpgsql stable security definer set search_path = public
+as $$
+begin
+  if not public.is_admin() then raise exception 'Admins only.'; end if;
+  return query select count(distinct s.user_id), count(*) from public.push_subscriptions s;
+end;
+$$;
+revoke execute on function public.save_push_subscription(text, text, text, text), public.remove_push_subscription(text), public.push_audience() from public, anon;
+grant execute on function public.save_push_subscription(text, text, text, text), public.remove_push_subscription(text), public.push_audience() to authenticated;

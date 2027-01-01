@@ -198,6 +198,7 @@ body.portal {
 .media-videos a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .media-add { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .media-form { background: var(--black); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+.media-form-wide { grid-column: 1 / -1; }
 .media-form input[type="file"] { padding: 10px !important; font-size: .85rem !important; }
 
 .done-box { max-width: 520px; text-align: center; margin-top: 8vh; }
@@ -628,3 +629,27 @@ mark { background: var(--yellow); color: var(--black); border-radius: 3px; paddi
 .refund-note .check { margin: 0; font-weight: 600; min-height: 44px; align-items: center; cursor: pointer; }
 .refund-note .check input { margin-top: 0; width: 20px; height: 20px; flex-shrink: 0; }
 .refund-line { margin: 10px 0 0; padding: 8px 12px; border-left: 4px solid #f59e0b; border-radius: 8px; background: rgba(245, 158, 11, .12); color: #fbbf24; font-size: .85rem; font-weight: 600; }
+
+/* Phone notifications: banner and card in My Projects, preview and log in the admin panel */
+.push-prompt { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; padding: 16px 18px; border: 1px solid var(--yellow); border-radius: 16px; background: rgba(255, 210, 31, .07); }
+.push-prompt p { margin: 2px 0 0; color: #cfcfcf; font-size: .88rem; line-height: 1.45; }
+.push-prompt > div:nth-child(2) { flex: 1; min-width: 0; }
+.push-side:not(:empty) { margin-bottom: 16px; }
+.push-ic { font-size: 1.7rem; }
+.push-acts { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.push-acts .link-btn { min-height: 44px; padding-inline: 8px; }
+.push-text { font-size: .88rem; color: #cfcfcf; margin-bottom: 12px; }
+.money-grid .push-side { margin: 16px 0; }
+.push-preview { display: flex; gap: 12px; align-items: flex-start; margin-top: 12px; padding: 14px; border-radius: 16px; background: #f4f4f5; color: #18181b; }
+.push-preview img { border-radius: 10px; flex-shrink: 0; }
+.push-preview div { min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.push-preview span { font-size: .9rem; line-height: 1.4; }
+.push-preview small { color: #52525b; }
+.push-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.push-log li { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.push-log span { color: #cfcfcf; font-size: .9rem; }
+.push-log small { color: var(--gray); }
+@media (max-width: 700px) {
+  .push-prompt { flex-wrap: wrap; }
+  .push-acts { width: 100%; }
+}

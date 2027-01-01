@@ -23,6 +23,8 @@
     return;
   }
 
+  TFPush.init(user);
+
   const { esc, fmtDate, money } = TF;
   const me = String(user.email || '').toLowerCase();
   let all = [];
@@ -37,7 +39,7 @@
   let tab = null; // tab of the open request: details | chat | pay | files | more
   const filter = { status: 'open', q: '' };
   const askedView = new URLSearchParams(window.location.search).get('view');
-  let view = ({ money: 'money', summary: 'money', team: isSuper ? 'team' : '' }[askedView]) || 'requests';
+  let view = ({ money: 'money', summary: 'money', notify: 'notify', team: isSuper ? 'team' : '' }[askedView]) || 'requests';
   let team = [];
   let unread = {}; // request id -> unread messages from the student
 
@@ -250,7 +252,7 @@
         <div class="next-label">${idx >= 0 ? `Step ${idx + 1} of ${TF.STATUSES.length}` : 'Closed'}</div>
         <h3 class="next-title">${title}</h3>
         ${body}
-        ${mail ? '<label class="check"><input type="checkbox" id="notify-step" checked> Email the student</label>' : ''}
+        ${mail ? '<label class="check"><input type="checkbox" id="notify-step" checked> Notify the student (email + phone)</label>' : ''}
         ${buttons ? `<div class="action-row">${buttons}</div>` : ''}
         <div class="msg" id="save-msg" role="status" hidden></div>
       </div>`;
@@ -318,7 +320,7 @@
         <dt>Registered</dt><dd>${fmtDate(r.created_at)}</dd>
         <dt>Idea</dt><dd>${esc(r.description)}</dd>
       </dl>
-      <h4 class="sub-h">Photos &amp; videos from the student${x ? ` (${mediaCount})` : ''}</h4>
+      <h4 class="sub-h">Photos, files &amp; videos from the student${x ? ` (${mediaCount})` : ''}</h4>
       ${x ? (mediaCount ? TF.mediaHtml(r.id, x.media, { canAdd: false, canRemove: () => true }) : '<p class="media-empty">None added.</p>') : loading}
       ${rv ? `
       <h4 class="sub-h">Review</h4>
@@ -335,7 +337,7 @@
         <label>Add files (up to 50 MB each)
           <input type="file" name="files" multiple>
         </label>
-        <label class="check"><input type="checkbox" name="notify" checked> Email the student that files are ready</label>
+        <label class="check"><input type="checkbox" name="notify" checked> Notify the student (email + phone) that files are ready</label>
         <button type="submit" class="btn btn-yellow btn-sm">Upload</button>
         <p class="msg" data-file-msg hidden></p>
       </form>`;
@@ -404,13 +406,125 @@
     if (name === 'chat') chatShown();
   }
 
-  // ── Page tabs: Projects and Money for the admin and superadmin; Team for the superadmin ──
+  // ── Page tabs: Projects, Money and Notify for the admin and superadmin; Team for the superadmin ──
   const tabsHtml = () => `
     <div class="auth-tabs admin-tabs" role="tablist">
       <button type="button" role="tab" data-view="requests" aria-selected="${view === 'requests'}">Projects</button>
       <button type="button" role="tab" data-view="money" aria-selected="${view === 'money'}">Money</button>
+      <button type="button" role="tab" data-view="notify" aria-selected="${view === 'notify'}">Notify</button>
       ${isSuper ? `<button type="button" role="tab" data-view="team" aria-selected="${view === 'team'}">Team</button>` : ''}
     </div>`;
+
+  // ── Notify: one message to everyone who turned on notifications (admin + superadmin) ──
+  let audience = null;      // { people, devices }
+  let broadcasts = [];
+  let notifyError = '';
+  const draft = { title: '', body: '', url: '/' };
+  const IDEAS = [
+    ['🎉 New Year', 'Happy New Year from Tech Fusion! 🎉', 'Wishing you a year of bright ideas, working projects and great results.', '/'],
+    ['🛠️ New project', 'Final year project pending? 👀', 'Tell us your idea today. We build it with you, step by step.', '/dashboard.html?new=1'],
+    ['📚 Training', 'Learn by building 🔧', 'New training and internship batches at our Ichalkaranji lab. Tap to see more.', '/'],
+  ];
+  const LINKS = [['/', 'Home page'], ['/dashboard.html', 'My Projects'], ['/dashboard.html?new=1', 'Register a project']];
+  const peopleText = (a) => `${a.people} ${a.people === 1 ? 'person' : 'people'}`;
+
+  function notifyHtml() {
+    const a = audience || { people: 0, devices: 0 };
+    return `
+      ${tabsHtml()}
+      <div class="dash-head"><div><h1>Send a notification</h1><p class="portal-sub">It pops up on the phone or computer of everyone who tapped “Turn on notifications” in My Projects.</p></div></div>
+      ${notifyError ? `<p class="msg msg-error">${esc(notifyError)}</p>` : ''}
+      <div class="money-grid">
+        <form class="portal-card pform" id="notify-form" novalidate>
+          <div class="chips" role="group" aria-label="Ready-made messages">${IDEAS.map(([label], i) => `<button type="button" class="chip" data-idea="${i}">${esc(label)}</button>`).join('')}</div>
+          <label>Title
+            <input type="text" name="title" maxlength="60" required value="${esc(draft.title)}" placeholder="Short and friendly">
+          </label>
+          <label>Message
+            <textarea name="body" rows="3" maxlength="180" required placeholder="One or two lines">${esc(draft.body)}</textarea>
+            <span class="hint"><span data-left>${draft.body.length}</span> / 180</span>
+          </label>
+          <label>When they tap it, open
+            <select name="url">${LINKS.map(([u, label]) => `<option value="${u}" ${u === draft.url ? 'selected' : ''}>${label}</option>`).join('')}</select>
+          </label>
+          <p class="msg" id="notify-msg" role="status" hidden></p>
+          <button type="submit" class="btn btn-yellow btn-block" ${a.devices ? '' : 'disabled'}>${a.devices ? `Send to ${peopleText(a)}` : 'Nobody has turned it on yet'}</button>
+        </form>
+        <div>
+          <div class="portal-card">
+            <h3>Preview</h3>
+            <div class="push-preview"><img src="icons/icon-192.png" alt="" width="40" height="40"><div><b data-pv-title></b><span data-pv-body></span><small>Tech Fusion · now</small></div></div>
+            <p class="hint" style="margin-top:12px">${audience ? `${peopleText(a)} on ${a.devices} device${a.devices === 1 ? '' : 's'} will get it.` : 'Loading…'} Send only now and then: people turn off notifications that come too often.</p>
+          </div>
+          <div class="push-side" data-push="settings"></div>
+          <button type="button" class="btn btn-ghost btn-sm" data-push-test>Send a test to my devices</button>
+        </div>
+      </div>
+      <h3 class="sum-h">Sent before</h3>
+      <div class="portal-card">${broadcasts.length ? `<ul class="push-log">${broadcasts.map((b) => `
+        <li><b>${esc(b.title)}</b><span>${esc(b.body)}</span><small>${new Date(b.sent_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })} · ${b.delivered === null ? 'not finished' : `reached ${Number(b.people)} ${b.people === 1 ? 'person' : 'people'}`} · by ${esc(who(b.sent_by))}</small></li>`).join('')}</ul>` : '<p class="muted">Nothing sent yet.</p>'}</div>`;
+  }
+  function drawPreview() {
+    const t = app.querySelector('[data-pv-title]');
+    if (!t) return;
+    t.textContent = draft.title || 'Your title';
+    app.querySelector('[data-pv-body]').textContent = draft.body || 'Your message';
+    app.querySelector('[data-left]').textContent = draft.body.length;
+  }
+  function renderNotify() { app.innerHTML = notifyHtml(); drawPreview(); TFPush.draw(); }
+  async function showNotify() {
+    renderNotify();
+    const [a, b] = await Promise.all([
+      TF.sb.rpc('push_audience'),
+      TF.sb.from('push_broadcasts').select('*').order('sent_at', { ascending: false }).limit(20),
+    ]);
+    notifyError = a.error || b.error ? 'Notifications are not set up yet: run section 18 of supabase/schema.sql in Supabase.' : '';
+    const row = Array.isArray(a.data) ? a.data[0] : a.data;
+    audience = row ? { people: Number(row.people), devices: Number(row.devices) } : { people: 0, devices: 0 };
+    broadcasts = b.data || [];
+    if (view === 'notify') renderNotify();
+  }
+  app.addEventListener('input', (e) => {
+    const f = e.target.closest('#notify-form');
+    if (!f) return;
+    draft.title = f.elements.title.value; draft.body = f.elements.body.value; draft.url = f.elements.url.value;
+    drawPreview();
+  });
+  app.addEventListener('click', async (e) => {
+    const idea = e.target.closest('[data-idea]');
+    if (idea) { [, draft.title, draft.body, draft.url] = IDEAS[Number(idea.dataset.idea)]; renderNotify(); return; }
+    const test = e.target.closest('[data-push-test]');
+    if (!test) return;
+    test.disabled = true;
+    try {
+      const res = await TFPush.call({ action: 'test' });
+      TFUI.toast(res.delivered ? 'Test sent. It should pop up in a few seconds.' : 'The test could not be delivered. Turn notifications off and on again.', { tone: res.delivered ? 'ok' : 'error' });
+    } catch (err) { TFUI.toast(err.message, { tone: 'error', ms: 7000 }); }
+    test.disabled = false;
+  });
+  app.addEventListener('submit', async (e) => {
+    if (e.target.id !== 'notify-form') return;
+    e.preventDefault();
+    const f = e.target;
+    const say = (text) => { const m = document.getElementById('notify-msg'); m.hidden = false; m.className = 'msg msg-error'; m.textContent = text; };
+    const title = draft.title.trim();
+    const body = draft.body.trim();
+    if (title.length < 3) { say('Please write a title.'); f.elements.title.focus(); return; }
+    if (body.length < 3) { say('Please write the message.'); f.elements.body.focus(); return; }
+    const btn = f.querySelector('[type="submit"]');
+    if (btn.disabled || !await TFUI.confirm(btn, { text: `Send to ${peopleText(audience)} now? It can't be taken back.`, yes: 'Yes, send' })) return;
+    btn.disabled = true; btn.textContent = 'Sending…';
+    try {
+      const res = await TFPush.call({ action: 'broadcast', title, body, url: draft.url });
+      draft.title = ''; draft.body = ''; draft.url = '/';
+      TFUI.toast(`Sent. It reached ${peopleText(res)}.`, { ms: 7000 });
+      if (view === 'notify') showNotify();
+    } catch (err) {
+      if (!document.body.contains(btn)) { TFUI.toast(err.message, { tone: 'error', ms: 7000 }); return; }
+      btn.disabled = false; btn.textContent = `Send to ${peopleText(audience)}`;
+      say(err.message);
+    }
+  });
 
   // ── Team (superadmin only) ──
   function teamHtml() {
@@ -456,7 +570,7 @@
     view = v;
     if (v !== 'requests') selectedId = null;
     history.replaceState(null, '', v !== 'requests' ? `?view=${v}` : '?');
-    if (v === 'team') showTeam(); else render();
+    if (v === 'team') showTeam(); else if (v === 'notify') showNotify(); else render();
   }
 
   // ── Deadlines: open projects due within 7 days or overdue (delivery date if set, else the student's deadline) ──
@@ -720,6 +834,7 @@
   function render() {
     updateBell();
     if (view === 'team') { app.innerHTML = teamHtml(); return; }
+    if (view === 'notify') { renderNotify(); return; }
     if (view === 'money') { app.innerHTML = moneyHtml(); return; }
     if (selectedId && !all.some((r) => r.id === selectedId)) selectedId = null;
     const sel = all.find((r) => r.id === selectedId);
@@ -859,7 +974,7 @@
   async function reload() {
     try {
       await load();
-      if (view === 'team') showTeam(); else render();
+      if (view === 'team') showTeam(); else if (view === 'notify') showNotify(); else render();
     } catch (err) {
       app.innerHTML = `<div class="portal-card portal-notice"><h2>Could not load projects</h2><p>${esc(err.message || err)}</p></div>`;
     }
@@ -904,12 +1019,12 @@
     const notify = document.getElementById('notify-step');
     const wantMail = !notify || notify.checked;
     const data = await saveRequest(r.id, patch);
-    const mail = wantMail ? await emailStudent(data, kind) : '';
+    const [mail, pushed] = wantMail ? await Promise.all([emailStudent(data, kind), TFPush.project(r.id, kind)]) : ['', ''];
     delete extras[r.id];
     tab = null;
     const wa = studentWa(data, `${headline} — ${data.ref} ${data.project_title}.`);
-    refreshView(`${headline}.${mailNote(mail)}`, true, wa);
-    openExtras(r.id, `${headline}.${mailNote(mail)}`, true, wa);
+    refreshView(`${headline}.${mailNote(mail)}${pushed}`, true, wa);
+    openExtras(r.id, `${headline}.${mailNote(mail)}${pushed}`, true, wa);
   }
 
   // The form fields of the open request that are on the page (the step box and More show different ones).
@@ -950,7 +1065,7 @@
     const del = e.target.closest('[data-delete]');
     if (del) {
       const r = all.find((x) => x.id === del.dataset.delete);
-      if (!r || !await TFUI.confirm(del, { text: `Delete ${r.ref} with its payments, photos and history? This cannot be undone.`, yes: 'Delete forever', danger: true })) return;
+      if (!r || !await TFUI.confirm(del, { text: `Delete ${r.ref} with its payments, photos, files and history? This cannot be undone.`, yes: 'Delete forever', danger: true })) return;
       del.disabled = true;
       const { data: gone, error } = await TF.sb.from('project_requests').delete().eq('id', r.id).select('id');
       if (error || !gone || !gone.length) {
@@ -1077,6 +1192,7 @@
       if (x && !x.chat.some((m) => m.id === row.id)) x.chat.push(row);
       if (x) TF.updateChatLog(app, id, x.chat, true);
       updateRow(id);
+      TFPush.project(id, 'message'); // phone notification (the newest one replaces the last, so no pile-up)
       if (!notify) return;
       const r = all.find((y) => y.id === id);
       const mail = await TF.sendMail({
@@ -1188,10 +1304,10 @@
     }).select().single();
     if (error) { btn.disabled = false; btn.textContent = 'Record payment'; flash(`Could not record the payment: ${error.message}`); return; }
     payments.push(data);
-    const mail = f.notify.checked ? await emailStudent(r, 'payment') : '';
+    const [mail, pushed] = f.notify.checked ? await Promise.all([emailStudent(r, 'payment'), TFPush.project(r.id, 'payment')]) : ['', ''];
     delete extras[r.id];
     tab = 'pay';
-    const note = `Payment of ${money(amount)} recorded.${mailNote(mail)}`;
+    const note = `Payment of ${money(amount)} recorded.${mailNote(mail)}${pushed}`;
     const wa = studentWa(r, `We received your payment of ${money(amount)}. Thank you!`);
     refreshView(note, true, wa);
     openExtras(r.id, note, true, wa);
@@ -1226,6 +1342,7 @@
     let note = `${done.length} file${done.length > 1 ? 's' : ''} shared.`;
     if (f.notify.checked) {
       const t = TF.totals(r, paymentsOf(r.id));
+      const pushing = TFPush.project(r.id, 'files');
       const mail = await TF.sendMail({
         subject: `📦 Files shared — ${r.ref} ${r.project_title}`,
         toEmail: r.email,
@@ -1233,7 +1350,7 @@
         reply: `Hi ${r.student_name},\n\nTech Fusion has shared files for your project "${r.project_title}" (${r.ref}):\n${done.map((x) => `• ${x.name}`).join('\n')}\n\n${t.price !== null && t.balance === 0 ? 'Download them in My Projects' : `They can be downloaded in My Projects once the balance of ${money(t.balance || 0)} is paid`}: ${TF.pageUrl('dashboard.html')}\n\n— Team Tech Fusion, Ichalkaranji\nWhatsApp: +91 96896 33915`,
         fields: { 'Request ID': r.ref, Files: done.map((x) => x.name).join(', ') },
       });
-      note += mailNote(mail);
+      note += mailNote(mail) + await pushing;
     }
     delete extras[r.id];
     openExtras(r.id, note);

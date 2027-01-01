@@ -117,17 +117,64 @@
     if (error) throw error;
   }
 
+  // PPT / PDF files from the student (reference paper, synopsis, slides…).
+  const DOC_MAX = 20 * 1024 * 1024;
+  const DOC_LIMIT = 5;
+  const DOC_TYPES = {
+    pdf: 'application/pdf',
+    ppt: 'application/vnd.ms-powerpoint',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  };
+  const DOC_ACCEPT = `.pdf,.ppt,.pptx,${Object.values(DOC_TYPES).join(',')}`;
+  const docExt = (name) => (/\.(pdf|pptx?)$/i.exec(String(name || '')) || ['', ''])[1].toLowerCase();
+
+  // Why a file can't be added, or '' when it is fine. Looks at the first bytes too, so a renamed file is caught.
+  async function docProblem(file) {
+    const ext = docExt(file.name);
+    if (!ext) return `${file.name} is not a PPT or PDF file.`;
+    if (file.size > DOC_MAX) return `${file.name} is larger than 20 MB.`;
+    let head;
+    try {
+      head = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
+    } catch (err) {
+      return `${file.name} could not be read. Please choose it again.`;
+    }
+    const starts = (...bytes) => bytes.every((b, i) => head[i] === b);
+    const ok = ext === 'pdf' ? String.fromCharCode(...head).includes('%PDF')
+      : ext === 'pptx' ? starts(0x50, 0x4b)
+        : starts(0xd0, 0xcf, 0x11, 0xe0);
+    return ok ? '' : `${file.name} does not open as a ${ext.toUpperCase()} file. Please check it and try again.`;
+  }
+
+  async function addDocument(requestId, file) {
+    const problem = await docProblem(file);
+    if (problem) throw new Error(problem);
+    const ext = docExt(file.name);
+    const path = `${requestId}/${(crypto.randomUUID ? crypto.randomUUID() : String(Date.now()))}.${ext}`;
+    // Phones and PCs without Office often give no file type, so it is set from the extension.
+    const body = file.slice(0, file.size, DOC_TYPES[ext]);
+    const up = await sb.storage.from('project-media').upload(path, body, { contentType: DOC_TYPES[ext], upsert: false });
+    if (up.error) throw up.error;
+    const name = file.name.length > 200 ? `${file.name.slice(0, 190)}.${ext}` : file.name;
+    const { error } = await sb.from('project_media').insert({ request_id: requestId, kind: 'document', path, name, size_bytes: file.size });
+    if (error) {
+      await sb.storage.from('project-media').remove([path]);
+      throw error;
+    }
+  }
+
   async function removeMedia(m) {
     const { data, error } = await sb.from('project_media').delete().eq('id', m.id).select('id');
     if (error) throw error;
     if (!data || !data.length) throw new Error('You can only remove items you added.');
-    if (m.kind === 'photo') await sb.storage.from('project-media').remove([m.path]);
+    if (m.path) await sb.storage.from('project-media').remove([m.path]);
   }
 
   // HTML for the media list + add forms. canRemove(m) decides which items get a Remove button.
   function mediaHtml(requestId, media, { canAdd, canRemove }) {
     const photos = media.filter((m) => m.kind === 'photo');
     const videos = media.filter((m) => m.kind === 'video');
+    const docs = media.filter((m) => m.kind === 'document');
     return `
       <div class="media" data-media="${esc(requestId)}">
         ${photos.length ? `<div class="media-photos">${photos.map((m) => `
@@ -139,7 +186,15 @@
         ${videos.length ? `<ul class="media-videos">${videos.map((m) => `
           <li><a href="${esc(m.url)}" target="_blank" rel="noopener">▶ ${esc(m.caption || m.url)}</a>
             ${canRemove(m) ? `<button type="button" class="link-btn" data-remove-media="${esc(m.id)}">Remove</button>` : ''}</li>`).join('')}</ul>` : ''}
-        ${!photos.length && !videos.length ? '<p class="media-empty">No photos or video links yet.</p>' : ''}
+        ${docs.length ? `<ul class="file-list">${docs.map((m) => `
+          <li>
+            <span class="file-name">📄 ${esc(m.name)}<small>${m.size_bytes ? `${fileSize(m.size_bytes)} · ` : ''}${fmtDate(m.created_at)}</small></span>
+            <span class="file-actions">
+              <button type="button" class="btn btn-yellow btn-xs" data-doc-download="${esc(m.id)}">Download</button>
+              ${canRemove(m) ? `<button type="button" class="link-btn" data-remove-media="${esc(m.id)}">Remove</button>` : ''}
+            </span>
+          </li>`).join('')}</ul>` : ''}
+        ${!media.length ? '<p class="media-empty">No photos, files or video links yet.</p>' : ''}
         ${canAdd ? `
         <div class="media-add">
           <form class="pform media-form" data-add-video="${esc(requestId)}" novalidate>
@@ -160,6 +215,12 @@
             </label>
             <button type="submit" class="btn btn-ghost btn-sm">Upload photos</button>
           </form>
+          <form class="pform media-form media-form-wide" data-add-doc="${esc(requestId)}" novalidate>
+            <label>PPT / PDF files (up to ${DOC_LIMIT}, 20 MB each)
+              <input type="file" name="file" accept="${DOC_ACCEPT}" multiple>
+            </label>
+            <button type="submit" class="btn btn-ghost btn-sm">Upload files</button>
+          </form>
         </div>
         <p class="msg" data-media-msg hidden></p>` : ''}
       </div>`;
@@ -175,14 +236,27 @@
     root.addEventListener('submit', async (e) => {
       const f = e.target;
       const box = f.closest('[data-media]');
-      if (!box || !(f.dataset.addVideo || f.dataset.addPhoto)) return;
+      if (!box || !(f.dataset.addVideo || f.dataset.addPhoto || f.dataset.addDoc)) return;
       e.preventDefault();
       const rid = box.dataset.media;
       const btn = f.querySelector('[type="submit"]');
+      const label = btn.textContent;
       btn.disabled = true;
+      let added = 0;
       try {
         if (f.dataset.addVideo) {
           await addVideo(rid, f.url.value, f.caption.value.trim());
+        } else if (f.dataset.addDoc) {
+          const files = [...f.file.files];
+          if (!files.length) throw new Error('Choose one or more PPT or PDF files first.');
+          const have = getMedia(rid).filter((m) => m.kind === 'document').length;
+          if (have + files.length > DOC_LIMIT) throw new Error(`You can add up to ${DOC_LIMIT} PPT / PDF files per project${have ? ` (${have} added already)` : ''}.`);
+          for (const file of files) { const problem = await docProblem(file); if (problem) throw new Error(problem); }
+          for (let i = 0; i < files.length; i += 1) {
+            btn.textContent = `Uploading ${i + 1} of ${files.length}…`;
+            await addDocument(rid, files[i]);
+            added += 1;
+          }
         } else {
           const files = [...f.file.files];
           if (!files.length) throw new Error('Choose one or more photos first.');
@@ -194,9 +268,30 @@
         await onChange(rid, 'Added.');
       } catch (err) {
         btn.disabled = false;
-        btn.textContent = f.dataset.addVideo ? 'Add video link' : 'Upload photos';
-        say(box, err.message || String(err), false);
+        btn.textContent = label;
+        const text = err.message || String(err);
+        if (added) {
+          // Some files went through before this one failed: show them, so they are not uploaded twice.
+          await onChange(rid, `${added} file${added > 1 ? 's' : ''} added.`);
+          if (window.TFUI) window.TFUI.toast(`The rest could not be added: ${text}`, { tone: 'error' });
+        } else say(box, text, false);
       }
+    });
+    root.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-doc-download]');
+      if (!b) return;
+      const box = b.closest('[data-media]');
+      const m = getMedia(box.dataset.media).find((x) => x.id === b.dataset.docDownload);
+      if (!m) return;
+      b.disabled = true;
+      try {
+        const { data, error } = await sb.storage.from('project-media').createSignedUrl(m.path, 120, { download: m.name });
+        if (error || !data) throw new Error(error ? error.message : 'Could not open the file.');
+        window.location.href = data.signedUrl;
+      } catch (err) {
+        say(box, `Could not download ${m.name}: ${err.message || err}`, false);
+      }
+      b.disabled = false;
     });
     root.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-remove-media]');
@@ -467,6 +562,7 @@
 
   async function signOut() {
     try { localStorage.removeItem('tf-role'); } catch (err) { /* storage blocked */ }
+    if (window.TFPush) await window.TFPush.forget();
     if (sb) await sb.auth.signOut();
     go('login.html');
   }
@@ -566,7 +662,7 @@
 
   window.TF = {
     teamOf,
-    totals, compressImage, validVideoUrl, loadMedia, addPhoto, addVideo, removeMedia, mediaHtml, wireMedia,
+    totals, compressImage, validVideoUrl, loadMedia, addPhoto, addVideo, addDocument, docProblem, DOC_LIMIT, removeMedia, mediaHtml, wireMedia,
     loadChat, sendChat, markChatRead, unreadCounts, watchChat, chatHtml, updateChatLog, wireChat,
     loadFiles, uploadFile, downloadFile, removeFile, filesListHtml, fileSize, FILE_MAX,
     sb, ready, STATUSES, STATUS_LABEL, BUSINESS_EMAIL, WHATSAPP, REFUND_NOTE,

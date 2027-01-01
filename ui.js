@@ -228,7 +228,9 @@
     [...stack.children].slice(3).forEach((c) => c.remove());
     timer = setTimeout(dismiss, ms);
     // Chrome / phone notification when this page is in the background.
-    if (canChrome() && Notification.permission === 'granted' && document.visibilityState !== 'visible') {
+    // (Not when the server already sends this to the device: see push.js.)
+    const pushed = window.TFUI.pushed && window.TFUI.pushed();
+    if (!pushed && canChrome() && Notification.permission === 'granted' && document.visibilityState !== 'visible') {
       try {
         const n = new Notification(title, { body, tag, icon: 'apple-touch-icon.png', badge: 'favicon.ico' });
         n.onclick = () => { window.focus(); n.close(); dismiss(); if (onClick) onClick(); };
@@ -279,8 +281,8 @@
           </button>`;
         }).join('')}`).join('');
       const st = chromeState();
-      const chrome = st === 'default' ? '<button type="button" class="bell-chrome" data-chrome>🔔 Turn on Chrome alerts</button>'
-        : st === 'denied' ? '<p class="bell-note">Chrome alerts are blocked — allow them in the site settings (🔒 in the address bar).</p>' : '';
+      const chrome = st === 'default' ? '<button type="button" class="bell-chrome" data-chrome>🔔 Turn on notifications</button>'
+        : st === 'denied' ? '<p class="bell-note">Notifications are blocked — allow them in the site settings (🔒 in the address bar).</p>' : '';
       menu.innerHTML = `${body || '<p class="bell-empty">You are all caught up ✓</p>'}${chrome}`;
     }
     btn.addEventListener('click', (e) => {
@@ -293,7 +295,7 @@
     document.addEventListener('click', (e) => { if (!wrap.contains(e.target)) close(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
     menu.addEventListener('click', async (e) => {
-      if (e.target.closest('[data-chrome]')) { e.stopPropagation(); await askChrome(); draw(); return; }
+      if (e.target.closest('[data-chrome]')) { e.stopPropagation(); await (window.TFPush ? window.TFPush.enable().then(() => toast('Notifications are on ✓')).catch((err) => toast(err.message, { tone: 'error', ms: 7000 })) : askChrome()); draw(); return; }
       const item = e.target.closest('[data-bi]');
       if (!item) return;
       close();

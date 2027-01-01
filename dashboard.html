@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css?v=27">
-  <link rel="stylesheet" href="portal.css?v=22">
+  <link rel="stylesheet" href="portal.css?v=23">
 </head>
 <body class="portal">
   <header class="portal-nav">
@@ -90,8 +90,8 @@
         <label>Submission deadline
           <input type="date" name="deadline">
         </label>
-        <h3 style="margin:8px 0 4px">Photos &amp; video links <span class="hint" style="display:inline;font-weight:400">(optional)</span></h3>
-        <p class="hint" style="margin:0 0 12px">A reference video, circuit or sketch photos help us understand your idea. You can also add them later in My Projects.</p>
+        <h3 style="margin:8px 0 4px">Photos, PPT / PDF &amp; video links <span class="hint" style="display:inline;font-weight:400">(optional)</span></h3>
+        <p class="hint" style="margin:0 0 12px">A reference video, circuit photos, your PPT or a PDF paper help us understand your idea. You can also add them later in My Projects.</p>
         <div class="row">
           <label>Video link (YouTube, Google Drive…)
             <input type="url" name="video_url" maxlength="500" placeholder="https://youtu.be/…">
@@ -103,6 +103,10 @@
         <label>Photos (up to 10, JPG / PNG)
           <input type="file" name="photos" accept="image/*" multiple>
           <span class="hint" data-photo-count>No photos chosen</span>
+        </label>
+        <label>PPT / PDF files (up to 5, 20 MB each)
+          <input type="file" name="docs" accept=".pdf,.ppt,.pptx,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation" multiple>
+          <span class="hint" data-doc-count style="overflow-wrap:anywhere">No files chosen</span>
         </label>
         <h3 style="margin:8px 0 12px">Your details</h3>
         <div class="row">
@@ -162,9 +166,10 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
   <script src="supabase-config.js?v=3"></script>
-  <script src="ui.js?v=6"></script>
-  <script src="portal.js?v=14"></script>
+  <script src="ui.js?v=7"></script>
+  <script src="portal.js?v=15"></script>
+  <script src="push.js?v=1"></script>
   <script src="invoice.js?v=14"></script>
-  <script src="dashboard.js?v=14"></script>
+  <script src="dashboard.js?v=15"></script>
 </body>
 </html>

@@ -8,6 +8,9 @@
   TF.wireHeader(user);
   TF.isAdmin().then((yes) => { document.getElementById('admin-link').hidden = !yes; });
 
+  TFPush.init(user);
+  TFUI.pushed = () => TFPush.state() === 'on'; // project updates then come from the server, so this page doesn't repeat them
+
   const { esc, fmtDate, money } = TF;
   let profile = {};
   let requests = [];
@@ -152,7 +155,7 @@
       case 'approved': return 'Approved! Your price quotation is coming soon.';
       case 'quoted': return 'Your quotation is ready. Confirm with us on WhatsApp or at the lab to book your slot.';
       case 'finalized': return 'Finalized and booked. We will start building soon.';
-      case 'in_progress': return 'Your project is being built in our lab. Add photos or video links below any time.';
+      case 'in_progress': return 'Your project is being built in our lab. Add photos, files or video links below any time.';
       case 'completed': return 'Completed! Thank you — please leave a review below.';
       case 'rejected': return 'This project was not accepted. Message us to discuss another idea.';
       default: return 'This request was cancelled. You can always register a new one.';
@@ -283,7 +286,7 @@
     const count = m ? ` (${m.length})` : '';
     return `
       <details class="req-media" data-details="${esc(r.id)}" ${isOpen ? 'open' : ''}>
-        <summary>📷 Project photos &amp; video links${count}</summary>
+        <summary>📎 Project photos, files &amp; video links${count}</summary>
         ${isOpen ? (m ? TF.mediaHtml(r.id, m, { canAdd: !closed(r), canRemove: (x) => x.added_by === user.id }) : '<p class="media-empty">Loading…</p>') : ''}
       </details>`;
   }
@@ -364,6 +367,7 @@
         </div>
         <button type="button" class="btn btn-yellow" data-new>+ Register a project</button>
       </div>
+      <div data-push="prompt"></div>
       <div class="dash-grid">
         <section aria-label="My projects">
           ${requests.length ? requests.map(requestHtml).join('') : `
@@ -375,6 +379,7 @@
             </div>`}
         </section>
         <aside>
+          <div class="push-side" data-push="settings"></div>
           <div class="portal-card side-card">
             <h3>How it works</h3>
             <ul>
@@ -392,6 +397,7 @@
           </div>
         </aside>
       </div>`;
+    TFPush.draw();
   }
 
   async function refresh(flash) {
@@ -605,6 +611,12 @@
     photoCount.textContent = n ? `${n} photo${n > 1 ? 's' : ''} chosen` : 'No photos chosen';
   };
   form.photos.addEventListener('change', showPhotoCount);
+  const docCount = form.querySelector('[data-doc-count]');
+  const showDocCount = () => {
+    const list = [...form.docs.files];
+    docCount.textContent = list.length ? list.map((f) => `${f.name} (${TF.fileSize(f.size)})`).join(', ') : 'No files chosen';
+  };
+  form.docs.addEventListener('change', showDocCount);
 
   // Group: the student picks the group size (2–5, including themselves), then gives the name and
   // WhatsApp number of every other member. All rows are required; the database checks the same rules.
@@ -777,9 +789,19 @@
     const photos = [...form.photos.files];
     if (photos.length > 10) return fail(form.photos, 'Please choose up to 10 photos.');
     if (photos.some((f) => !/^image\//.test(f.type))) return fail(form.photos, 'Photos must be JPG, PNG or WebP images.');
+    const docs = [...form.docs.files];
+    if (docs.length > TF.DOC_LIMIT) return fail(form.docs, `Please choose up to ${TF.DOC_LIMIT} PPT / PDF files.`);
     const team = readMembers(phone);
     if (team.error) return fail(team.field, team.error);
     if (!form.refund_ack.checked) return fail(form.refund_ack, 'Please read the payment note and tick “I have read this and agree”.');
+
+    const btn = form.querySelector('[type="submit"]');
+    if (btn.disabled) return false; // already being sent
+    btn.disabled = true; btn.textContent = 'Registering…';
+    for (const f of docs) {
+      const problem = await TF.docProblem(f);
+      if (problem) { btn.disabled = false; btn.textContent = submitLabel; return fail(form.docs, problem); }
+    }
 
     const row = {
       student_name: v('student_name'),
@@ -798,8 +820,6 @@
     row.team_members = team.list;
     row.refund_ack_at = new Date().toISOString(); // the database replaces this with its own time
 
-    const btn = form.querySelector('[type="submit"]');
-    btn.disabled = true; btn.textContent = 'Registering…';
     let { data, error } = await TF.sb.from('project_requests').insert(row).select().single();
     if (error && /group_size|refund_ack_at|team_members/.test(error.message || '')) {
       // The database doesn't have the group columns yet (SQL not run): keep the details in the description instead.
@@ -833,7 +853,7 @@
     }).eq('id', user.id).then(() => {});
     profile = { ...profile, full_name: row.student_name, phone: row.phone, college: row.college, branch: row.branch };
 
-    // Save the optional photos and video link (the project is already registered if one of these fails).
+    // Save the optional photos, PPT / PDF files and video link (the project is already registered if one of these fails).
     let photosAdded = 0;
     let videoAdded = false;
     const failed = [];
@@ -845,9 +865,19 @@
       btn.textContent = `Uploading photo ${i + 1} of ${photos.length}…`;
       try { await TF.addPhoto(data.id, photos[i], ''); photosAdded += 1; } catch (err) { failed.push(photos[i].name); }
     }
+    const docsAdded = [];
+    for (let i = 0; i < docs.length; i += 1) {
+      btn.textContent = `Uploading file ${i + 1} of ${docs.length}…`;
+      try { await TF.addDocument(data.id, docs[i]); docsAdded.push(docs[i].name); } catch (err) { failed.push(docs[i].name); }
+    }
+    const added = [
+      photosAdded ? `${photosAdded} photo${photosAdded > 1 ? 's' : ''}` : '',
+      docsAdded.length ? `${docsAdded.length} PPT / PDF file${docsAdded.length > 1 ? 's' : ''}` : '',
+      videoAdded ? 'a video link' : '',
+    ].filter(Boolean);
     const mediaNote = [
-      (photosAdded || videoAdded) ? `📷 ${[photosAdded ? `${photosAdded} photo${photosAdded > 1 ? 's' : ''}` : '', videoAdded ? 'a video link' : ''].filter(Boolean).join(' and ')} added to your project.` : '',
-      failed.length ? `Could not add ${failed.join(', ')} — you can add ${failed.length > 1 ? 'them' : 'it'} again in My Projects → Project photos & video links.` : '',
+      added.length ? `📎 ${added.length > 1 ? `${added.slice(0, -1).join(', ')} and ${added[added.length - 1]}` : added[0]} added to your project.` : '',
+      failed.length ? `Could not add ${failed.join(', ')} — you can add ${failed.length > 1 ? 'them' : 'it'} again in My Projects → Project photos, files & video links.` : '',
     ].filter(Boolean).join(' ');
 
     // Keep a copy of the booking confirmation.
@@ -876,6 +906,7 @@
         Deadline: row.deadline || '-',
         Description: row.description,
         'Photos / video links': `${photosAdded} photo(s)${videoAdded ? ` + video: ${videoUrl}` : ''}`,
+        'PPT / PDF files': docsAdded.length ? `${docsAdded.join(', ')} (download in the admin panel)` : '-',
         'Booking document': link,
         'Approve in admin panel': TF.pageUrl(`admin.html?id=${data.id}`),
       },
@@ -887,6 +918,7 @@
     setGroup(0);
     count.textContent = '0';
     showPhotoCount();
+    showDocCount();
     closeNew();
     expanded.add(data.id);
     await refresh(`Project registered! Booking ID <strong>${esc(data.ref)}</strong> — waiting for approval.`);
@@ -895,7 +927,13 @@
 
   await loadProfile();
   await refresh();
-  if (new URLSearchParams(window.location.search).get('new') === '1') openNew();
+  const asked = new URLSearchParams(window.location.search);
+  if (asked.get('new') === '1') openNew();
+  // Opened from a phone notification: go straight to that project's price, chat or files.
+  if (requests.some((r) => r.id === asked.get('project'))) {
+    goTo(asked.get('project'), asked.get('to'));
+    window.history.replaceState(null, '', window.location.pathname);
+  }
 
   // Pick up changes made by Tech Fusion when the student comes back to the tab
   // (not while they are typing a review or working with photos).
