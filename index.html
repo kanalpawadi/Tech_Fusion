@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=26">
+  <link rel="stylesheet" href="styles.css?v=27">
 </head>
 <body>
 
@@ -49,6 +49,21 @@
       </nav>
     </div>
   </header>
+
+  <!-- New Year greeting (shown by script.js from 31 December to 7 January, every year) -->
+  <section class="diwali newyear" id="newyear" aria-label="Happy New Year greeting" hidden>
+    <canvas class="diwali-canvas" aria-hidden="true"></canvas>
+    <div class="ny-confetti" aria-hidden="true"></div>
+    <div class="container diwali-inner">
+      <div class="diwali-text">
+        <p class="diwali-local" lang="mr">नूतन वर्षाच्या हार्दिक शुभेच्छा</p>
+        <h2 class="diwali-title">Happy New Year <span class="ny-year" data-ny-year></span></h2>
+        <p class="diwali-msg">Wishing you a year of bright ideas, working projects and great results. — Team Tech Fusion</p>
+      </div>
+    </div>
+    <div class="diwali-lights" aria-hidden="true"></div>
+    <button type="button" class="diwali-close" aria-label="Close New Year greeting">×</button>
+  </section>
 
   <!-- Diwali greeting (shown by script.js during the festival only) -->
   <section class="diwali" id="diwali" aria-label="Happy Diwali greeting" hidden>
@@ -696,9 +711,9 @@
 
   <script src="https://cdn.jsdelivr.net/npm/motion@11.11.13/dist/motion.js" integrity="sha384-czaB7zH9slIhvFgUxhO8sSnYf4cnCeV2N3zOvDnNKFzRKu5AwqDKEZlCLsaQkoop" crossorigin="anonymous"></script>
   <script src="motion-effects.js?v=2"></script>
-  <script src="fireworks.js?v=4"></script>
+  <script src="fireworks.js?v=5"></script>
   <script src="ui.js?v=6"></script>
-  <script src="script.js?v=28"></script>
+  <script src="script.js?v=29"></script>
   <script src="supabase-config.js?v=3"></script>
   <script src="reviews.js?v=2"></script>
 </body>

@@ -62,6 +62,28 @@ export async function run() {
     check('Header', 'nav links visible on desktop', navLinks.every(isVisible));
   }
 
+  // ---------- New Year banner ----------
+  const ny = $('#newyear');
+  if (ny) {
+    check('New Year', 'season: 31 Dec greets the next year', newYearToGreet(new Date('2026-12-31T00:00:00')) === 2027);
+    check('New Year', 'season: on until the end of 7 Jan', newYearToGreet(new Date('2027-01-07T23:59:00')) === 2027);
+    check('New Year', 'season: off on 30 Dec and 8 Jan', !newYearToGreet(new Date('2026-12-30T23:59:00')) && !newYearToGreet(new Date('2027-01-08T00:00:01')));
+    check('New Year', 'season: works again next year', newYearToGreet(new Date('2028-01-01T10:00:00')) === 2028);
+    let nyClosed = false; try { nyClosed = sessionStorage.getItem('tf-newyear-closed') === '1'; } catch {}
+    const nyShow = newYearToGreet() > 0 && !nyClosed;
+    check('New Year', `banner ${nyShow ? 'shown' : 'hidden'} today as expected`, isVisible(ny) === nyShow);
+    if (nyShow) {
+      check('New Year', 'greets the right year', ny.querySelector('.diwali-title').textContent.trim() === `Happy New Year ${newYearToGreet()}`);
+      check('New Year', 'whole-page fireworks never block taps', $('.site-fireworks') && getComputedStyle($('.site-fireworks')).pointerEvents === 'none');
+      const x = ny.querySelector('.diwali-close');
+      check('New Year', 'close button labelled and tappable', x.getAttribute('aria-label') && x.offsetWidth >= 44 && x.offsetHeight >= 44);
+      x.click(); await wait();
+      check('New Year', 'closing hides the banner and the page fireworks', !isVisible(ny) && !$('.site-fireworks'));
+      try { sessionStorage.removeItem('tf-newyear-closed'); } catch {}
+      ny.hidden = false;
+    }
+  }
+
   // ---------- Diwali banner ----------
   const dw = $('#diwali');
   if (dw) {

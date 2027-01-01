@@ -167,6 +167,8 @@ check("build copies reviews.js", "reviews.js" in (ROOT / "build.sh").read_text(e
 check("chat on My Projects and in admin panel", "TF.chatHtml(" in (ROOT / "dashboard.js").read_text(encoding="utf-8") and "TF.chatHtml(" in ADMINJS)
 check("chat escapes messages", "esc(m.body)" in PORTAL)
 
+check("login: an expired token is renewed and the request sent again", "global: { fetch: fetchWithRenew }" in PORTAL and "sb.auth.refreshSession()" in PORTAL)
+
 # 10c. Projects section
 cards = re.findall(r'<article class="project" data-cat="([^"]+)"', HTML)
 check("16 project cards", len(cards) == 16, len(cards))

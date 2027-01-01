@@ -814,7 +814,18 @@
         ({ data, error } = await TF.sb.from('project_requests').insert(row).select().single());
       }
     }
-    if (error) { btn.disabled = false; btn.textContent = submitLabel; return fail(null, `Could not register your project: ${error.message}`); }
+    if (error) {
+      const loggedOut = /jwt|"exp" claim/i.test(error.message || '') || !(await TF.getUser());
+      btn.disabled = false; btn.textContent = submitLabel;
+      if (!loggedOut) return fail(null, `Could not register your project: ${error.message}`);
+      // The login could not be renewed: log in again in another tab, so nothing typed here is lost.
+      fail(null, 'Your login has expired. Everything you typed is still here: ');
+      const a = document.createElement('a');
+      a.href = 'login.html'; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'log in again in a new tab';
+      newMsg.append(a, ', then come back to this page and press Register again.');
+      newMsg.scrollIntoView({ block: 'center' });
+      return false;
+    }
 
     // Remember the student's details for next time (best effort).
     TF.sb.from('profiles').update({

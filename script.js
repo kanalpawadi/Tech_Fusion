@@ -399,12 +399,12 @@ function initHero3DCanvas() {
 }
 initHero3DCanvas();
 
-function initDiwali() {
-  const banner = document.getElementById('diwali');
-  if (!banner) return;
+// Festival greeting under the menu (Diwali, New Year): fireworks in the banner and over the page, until it is closed
+function initGreeting(banner, inSeason, closedKey) {
+  if (!banner || !inSeason) return;
   let dismissed = false;
-  try { dismissed = sessionStorage.getItem('tf-diwali-closed') === '1'; } catch (err) { /* storage blocked */ }
-  if (!isDiwaliSeason() || dismissed) return;
+  try { dismissed = sessionStorage.getItem(closedKey) === '1'; } catch (err) { /* storage blocked */ }
+  if (dismissed) return;
   banner.hidden = false;
 
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -436,7 +436,34 @@ function initDiwali() {
     bannerFw.stop();
     stopPageFireworks();
     banner.hidden = true;
-    try { sessionStorage.setItem('tf-diwali-closed', '1'); } catch (err) { /* storage blocked */ }
+    try { sessionStorage.setItem(closedKey, '1'); } catch (err) { /* storage blocked */ }
   });
 }
-initDiwali();
+initGreeting(document.getElementById('diwali'), isDiwaliSeason(), 'tf-diwali-closed');
+
+// New Year: the digits of the year drop in one by one and confetti falls behind the greeting
+function initNewYear(year = newYearToGreet()) {
+  const banner = document.getElementById('newyear');
+  if (!banner || !year) return;
+  const yearBox = banner.querySelector('[data-ny-year]');
+  yearBox.setAttribute('role', 'img');
+  yearBox.setAttribute('aria-label', String(year));
+  yearBox.replaceChildren(...[...String(year)].map((digit, i) => {
+    const b = document.createElement('b');
+    b.textContent = digit;
+    b.style.animationDelay = `${0.25 + i * 0.16}s, ${1.4 + i * 0.16}s`;
+    return b;
+  }));
+  const colours = ['#ffd21f', '#ffffff', '#ff6b9a', '#5eead4', '#ff8c42', '#a78bfa'];
+  const pieces = window.innerWidth < 600 ? 18 : 40;
+  banner.querySelector('.ny-confetti').replaceChildren(...Array.from({ length: pieces }, (_, i) => {
+    const p = document.createElement('i');
+    p.style.left = `calc((100% - 44px) * ${(i + Math.random()) / pieces})`;
+    p.style.background = colours[i % colours.length];
+    p.style.animationDuration = `${4 + Math.random() * 4}s`;
+    p.style.animationDelay = `${-Math.random() * 8}s`;
+    return p;
+  }));
+  initGreeting(banner, true, 'tf-newyear-closed');
+}
+initNewYear();

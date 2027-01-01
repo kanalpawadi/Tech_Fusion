@@ -3,9 +3,32 @@
 (function () {
   const cfg = window.TF_SUPABASE || {};
   const ready = Boolean(cfg.url && cfg.anonKey && window.supabase);
+
+  // A login token lasts about an hour. The library renews it by the phone's own clock, so a phone with a wrong
+  // clock keeps sending an expired token ("JWT expired"). The server refuses such a request before doing anything,
+  // so it is safe to renew the login and send the same request once more.
+  const TOKEN_EXPIRED = /jwt expired|"exp" claim/i;
+  let renewing = null;
+  const renewLogin = () => renewing || (renewing = sb.auth.refreshSession()
+    .then(({ data }) => (data && data.session ? data.session.access_token : null))
+    .catch(() => null)
+    .finally(() => { renewing = null; }));
+  async function fetchWithRenew(input, init = {}) {
+    const res = await window.fetch(input, init);
+    if (![400, 401, 403].includes(res.status) || String(input.url || input).includes('/auth/v1/')) return res;
+    const text = await res.clone().text().catch(() => '');
+    if (!TOKEN_EXPIRED.test(text.replace(/\\"/g, '"'))) return res;
+    const token = await renewLogin();
+    if (!token) return res;
+    const headers = new Headers(init.headers);
+    headers.set('Authorization', `Bearer ${token}`);
+    return window.fetch(input, { ...init, headers });
+  }
+
   const sb = ready
     ? window.supabase.createClient(cfg.url, cfg.anonKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+      global: { fetch: fetchWithRenew },
     })
     : null;
 

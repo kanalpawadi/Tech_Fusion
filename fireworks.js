@@ -1,9 +1,17 @@
-// Diwali fireworks shared by every page (index.html, invoice.html)
+// Festival fireworks (Diwali, New Year) shared by every page (index.html, invoice.html)
 // Diwali greeting: shown until the end of DIWALI_LAST_DAY (visitor's local time), with looping fireworks
 const DIWALI_LAST_DAY = '2026-11-15';
 
 function isDiwaliSeason(now = new Date()) {
   return now <= new Date(`${DIWALI_LAST_DAY}T23:59:59`);
+}
+
+// New Year greeting: 31 December to the end of 7 January, every year by itself (visitor's local time).
+// Returns the year to greet (2027 on 31 Dec 2026), or 0 outside the season.
+const NEW_YEAR_LAST_DAY = 7; // of January
+function newYearToGreet(now = new Date()) {
+  if (now.getMonth() === 11 && now.getDate() === 31) return now.getFullYear() + 1;
+  return now.getMonth() === 0 && now.getDate() <= NEW_YEAR_LAST_DAY ? now.getFullYear() : 0;
 }
 
 // Fireworks engine shared by the banner and the whole-page layer.
@@ -210,9 +218,9 @@ function startPageFireworks() {
   };
 }
 
-// Fireworks are on while it is Diwali, the visitor hasn't closed the greeting and motion is allowed
+// Fireworks are on while it is Diwali or New Year, the visitor hasn't closed the greeting and motion is allowed
 function pageFireworksWanted() {
-  let closed = false;
-  try { closed = sessionStorage.getItem('tf-diwali-closed') === '1'; } catch (err) { /* storage blocked */ }
-  return isDiwaliSeason() && !closed && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const isClosed = (key) => { try { return sessionStorage.getItem(key) === '1'; } catch (err) { return false; } };
+  const on = (isDiwaliSeason() && !isClosed('tf-diwali-closed')) || (newYearToGreet() > 0 && !isClosed('tf-newyear-closed'));
+  return on && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }

@@ -1253,6 +1253,35 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.15; }
   50% { transform: scale(1.06) rotate(2deg); filter: drop-shadow(0 0 22px rgba(255, 200, 80, 1)); }
 }
 @keyframes diwali-twinkle { 50% { opacity: .45; } }
+/* New Year greeting: same banner in midnight blue, year digits dropping in, falling confetti */
+.newyear {
+  background:
+    radial-gradient(ellipse at 50% 120%, rgba(255, 210, 31, .28) 0%, transparent 60%),
+    radial-gradient(circle at 15% 30%, rgba(94, 234, 212, .12) 0%, transparent 35%),
+    radial-gradient(circle at 85% 25%, rgba(167, 139, 250, .18) 0%, transparent 35%),
+    linear-gradient(180deg, #050816 0%, #0d1333 60%, #1b1233 100%);
+}
+.diwali-title .ny-year { display: inline-block; white-space: nowrap; background: none; animation: none; }
+.ny-year b {
+  display: inline-block;
+  color: #ffd21f;
+  text-shadow: 0 0 22px rgba(255, 210, 31, .6);
+  animation: ny-drop .7s cubic-bezier(.2, 1.4, .4, 1) backwards, ny-glow 2.4s ease-in-out infinite;
+}
+.ny-confetti { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.ny-confetti i {
+  position: absolute;
+  top: -16px;
+  width: 7px;
+  height: 12px;
+  border-radius: 2px;
+  opacity: .8;
+  animation: ny-fall 6s linear infinite;
+}
+.ny-confetti i:nth-child(3n) { width: 8px; height: 8px; border-radius: 50%; }
+@keyframes ny-drop { from { opacity: 0; transform: translateY(-90px) rotate(-25deg) scale(1.5); } }
+@keyframes ny-glow { 50% { transform: translateY(-5px); text-shadow: 0 0 34px rgba(255, 210, 31, 1); } }
+@keyframes ny-fall { to { transform: translate(24px, 420px) rotate(720deg); } }
 @media (max-width: 760px) {
   .diwali-inner { min-height: 0; padding: 22px 48px 34px; }
   .diwali-msg { font-size: .92rem; }
@@ -1260,6 +1289,7 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.15; }
   .diya { display: none; }
   .diwali-local::before, .diwali-local::after { content: "🪔"; display: inline-block; margin: 0 8px; animation: diya-flicker 1.6s ease-in-out infinite; }
   .diwali-local::after { animation-delay: .8s; }
+  .newyear .diwali-local::before, .newyear .diwali-local::after { content: "🎉"; }
 }
 @media (max-width: 380px) {
   .diwali-inner { padding-inline: 16px; padding-top: 48px; }
@@ -1334,7 +1364,8 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.15; }
   .strip-track { animation: none; }
   .reveal { opacity: 1; transform: none; transition: none; }
   .hero-3d-card, .prototype-card, .card, .project, .stack-group { transform: none !important; transition: none !important; }
-  .diwali-title span, .diya, .diwali-lights, .diwali-local::before, .diwali-local::after { animation: none; }
+  .diwali-title span, .diya, .diwali-lights, .diwali-local::before, .diwali-local::after, .ny-year b { animation: none; }
+  .ny-confetti { display: none; }
 }
 
 /* Student reviews (filled by reviews.js) */
